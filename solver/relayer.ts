@@ -37,7 +37,7 @@ async function readJson(req: IncomingMessage) {
 export function createRelayer(options: { pool: Contract; address: string; minFeeBps: bigint }) {
   const { pool, address, minFeeBps } = options;
   const inOrder = serial();
-  const sent = new Map<bigint, Promise<string>>(); // nullifier -> transaction, so retries are harmless
+  const sent = new Map<string, Promise<string>>(); // one entry per exact payout, so retries are harmless
 
   async function relay(job: Awaited<ReturnType<typeof readJson>>): Promise<string> {
     const args = [job.proof, job.root, job.nullifierHash, job.tier, job.recipient, job.relayer, job.fee] as const;
@@ -59,11 +59,13 @@ export function createRelayer(options: { pool: Contract; address: string; minFee
       const job = await readJson(req);
       if (job.relayer !== address) throw new BadRequest("This withdrawal names a different relayer.");
       if (job.fee * 10_000n < job.tier * (await pool.unit()) * minFeeBps) throw new BadRequest("The relayer fee is too low.");
-      let pending = sent.get(job.nullifierHash);
+      // The payout is part of the key: the same note sent elsewhere is a double spend, not a retry.
+      const key = [job.nullifierHash, job.recipient, job.fee].join(":");
+      let pending = sent.get(key);
       if (!pending) {
         pending = inOrder(() => relay(job));
-        sent.set(job.nullifierHash, pending);
-        pending.catch(() => sent.delete(job.nullifierHash));
+        sent.set(key, pending);
+        pending.catch(() => sent.delete(key));
       }
       answer(200, { txHash: await pending });
     } catch (error) {

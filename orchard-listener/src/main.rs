@@ -1,7 +1,7 @@
 //! Finds shielded payments to the solver and prints one JSON line per payment.
 //!
 //!   orchard-listener keygen
-//!   orchard-listener scan --server <url> --from <height> --confirmations <n>
+//!   orchard-listener scan --server <url> --from <height|tip> --confirmations <n>
 //!   orchard-listener simulate <zatoshis> <memo>
 //!
 //! `scan` and `simulate` read the solver's incoming viewing key from SOLVER_UIVK. That key can see
@@ -107,8 +107,12 @@ async fn connect(server: &str) -> Result<CompactTxStreamerClient<Channel>> {
 
 /// Follows the chain forever. Only blocks with at least `confirmations` confirmations are read, so
 /// every payment printed is already final enough to act on.
-async fn scan(server: &str, mut next: u64, confirmations: u64, ivk: &IncomingViewingKey) -> Result<()> {
+async fn scan(server: &str, from: Option<u64>, confirmations: u64, ivk: &IncomingViewingKey) -> Result<()> {
     let mut client = connect(server).await?;
+    let mut next = match from {
+        Some(height) => height,
+        None => client.get_latest_block(ChainSpec {}).await?.into_inner().height,
+    };
     let prepared = ivk.prepare();
     let block = |height| Some(BlockId { height, hash: vec![] });
     loop {
@@ -203,7 +207,10 @@ async fn main() -> Result<()> {
                                    "spendingSeed": hex(&seed) }));
         }
         Some("scan") => {
-            let from = flag(&args, "--from")?.parse()?;
+            let from = match flag(&args, "--from")?.as_str() {
+                "tip" => None,
+                height => Some(height.trim().parse()?),
+            };
             let confirmations = flag(&args, "--confirmations")?.parse::<u64>()?.max(1);
             scan(&flag(&args, "--server")?, from, confirmations, &solver_ivk()?).await?;
         }
@@ -217,7 +224,7 @@ async fn main() -> Result<()> {
                 emit(&hex(&txid), 0, &payment);
             }
         }
-        _ => return Err("usage: orchard-listener keygen | scan --server URL --from HEIGHT --confirmations N | simulate ZATOSHIS MEMO".into()),
+        _ => return Err("usage: orchard-listener keygen | scan --server URL --from HEIGHT|tip --confirmations N | simulate ZATOSHIS MEMO".into()),
     }
     Ok(())
 }

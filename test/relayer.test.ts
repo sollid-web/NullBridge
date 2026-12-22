@@ -85,6 +85,13 @@ test("a relayer that restarted reports an already withdrawn note", async () => {
   restarted.close();
 });
 
+test("a spent note sent to a different wallet is refused, not answered with the old transaction", async () => {
+  const { payload } = await fundedWithdrawal();
+  await submitWithdrawal(transport(), payload);
+  await assert.rejects(
+    submitWithdrawal(transport(), { ...payload, recipient: Wallet.createRandom().address }), /already withdrawn/i);
+});
+
 test("a tampered recipient is refused without spending gas", async () => {
   const { payload } = await fundedWithdrawal();
   const nonce = await chain.provider.getTransactionCount(relayerWallet.address);

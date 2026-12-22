@@ -53,7 +53,9 @@ contract ZecShieldedPool is MerkleTreeWithHistory, ReentrancyGuard {
     mapping(address solver => uint256) public bond;
     mapping(address solver => uint256) public lockedBond;
     mapping(bytes32 orderId => Order) public orders;
-    mapping(bytes32 solverAndLeaf => bool) internal leafTaken;
+    /// How a user finds their order. Keyed by solver so that nobody can block an honest solver by
+    /// copying its commitment.
+    mapping(address solver => mapping(uint256 commitment => bytes32 orderId)) public orderFor;
     mapping(address refundTo => uint256) public compensation;
     mapping(uint256 nullifierHash => bool) public nullifierSpent;
     mapping(uint256 tier => uint256) public deposits;
@@ -134,10 +136,8 @@ contract ZecShieldedPool is MerkleTreeWithHistory, ReentrancyGuard {
         if (orders[orderId].status != Status.None) revert OrderExists();
 
         // Two notes with one commitment share a nullifier, so the second could never be spent.
-        // Keyed by solver so that nobody can block an honest solver by copying its commitment.
-        bytes32 key = keccak256(abi.encode(msg.sender, commitment));
-        if (leafTaken[key]) revert CommitmentReused();
-        leafTaken[key] = true;
+        if (orderFor[msg.sender][commitment] != 0) revert CommitmentReused();
+        orderFor[msg.sender][commitment] = orderId;
 
         lockedBond[msg.sender] += bondFor(tier);
         if (lockedBond[msg.sender] > bond[msg.sender]) revert InsufficientBond();

@@ -12,6 +12,8 @@ export const POOL_ABI = [
   "function lockedBond(address) view returns (uint256)",
   "function orderIdOf(address solver, bytes32 txRef, uint256 commitment) pure returns (bytes32)",
   "function orders(bytes32) view returns (address solver, uint64 deadline, uint16 tier, uint8 status, address refundTo, uint256 commitment)",
+  "function orderFor(address solver, uint256 commitment) view returns (bytes32)",
+  "function slashGrace() view returns (uint64)",
   "function withdraw(bytes proof, uint256 root, uint256 nullifierHash, uint256 exitTier, address recipient, address relayer, uint256 fee)",
   "function payoutHash(address recipient, address relayer, uint256 fee) view returns (uint256)",
   "function nullifierSpent(uint256) view returns (bool)",

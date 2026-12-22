@@ -149,6 +149,12 @@ contract ZecShieldedPoolTest is Test {
         pool.depositFromSolver(id);
     }
 
+    function test_userCanFindTheirOrderFromTheSolverAndCommitment() public {
+        assertEq(pool.orderFor(solver, 1), bytes32(0));
+        bytes32 id = _accept("tx", 1, 100);
+        assertEq(pool.orderFor(solver, 1), id);
+    }
+
     function test_onlyTheAcceptingSolverCanFund() public {
         bytes32 id = _accept("tx", 1, 100);
         vm.prank(attacker);
