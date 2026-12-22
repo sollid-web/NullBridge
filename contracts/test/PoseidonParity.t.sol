@@ -4,7 +4,7 @@ pragma solidity ^0.8.24;
 import {Test} from "forge-std/Test.sol";
 import {PoseidonT3} from "poseidon-solidity/PoseidonT3.sol";
 
-/// Driven by test/parity.test.ts, which passes the output of the Noir circuit in PARITY_NOIR_H2.
+/// driven by parity/parity.test.ts, which passes the output of the Noir circuit in PARITY_NOIR_H2.
 /// Without that variable it falls back to the circomlib reference vector for poseidon(1, 2).
 contract PoseidonParityTest is Test {
     function test_solidityPoseidonMatchesNoir() public view {

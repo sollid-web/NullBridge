@@ -86,6 +86,7 @@ test("payments without a valid memo are ignored", async () => {
 test("the Zcash txid is not published on BNB Chain", async () => {
   const p = payment(100);
   const result = await handler()(p);
+  assert.ok(result.status === "funded");
   const receipt = await chain.provider.send("eth_getTransactionByHash", [result.txHash]);
   const block = await chain.provider.send("eth_getBlockByNumber", ["latest", true]);
   assert.ok(!JSON.stringify([receipt, block]).includes(p.txid));

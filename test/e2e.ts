@@ -66,7 +66,7 @@ try {
   await page.getByLabel("Send to this BNB Chain wallet").fill(recipient);
   await page.getByRole("button", { name: "Withdraw 495 USDT" }).click();
   const proving = performance.now();
-  await page.getByText(/^Sending through/).waitFor({ timeout: 90_000 });
+  await page.getByText(/^Sending through|^495 USDT sent$/).first().waitFor({ timeout: 40_000 });
   console.log(`   proof took ${((performance.now() - proving) / 1000).toFixed(1)} s in the browser`);
   await page.getByText("495 USDT sent").waitFor({ timeout: 30_000 });
   await shot("5-done");
@@ -90,7 +90,7 @@ try {
   await page.getByRole("button", { name: "Open note" }).click();
   await page.getByLabel("Send to this BNB Chain wallet").fill(Wallet.createRandom().address);
   await page.getByRole("button", { name: "Withdraw 495 USDT" }).click();
-  await page.getByText("This note was already withdrawn.").waitFor({ timeout: 90_000 });
+  await page.getByText("This note was already withdrawn.").waitFor({ timeout: 40_000 });
   step("withdrawing the same note again is refused with a clear message");
 
   await page.setViewportSize({ width: 375, height: 800 });

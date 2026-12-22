@@ -1,4 +1,4 @@
-// Prints the exact Poseidon instances the bridge uses so test/parity.test.ts can
+// Prints the exact Poseidon instances the bridge uses so parity/parity.test.ts can
 // compare them with Solidity (poseidon-solidity) and JS (poseidon-lite).
 use poseidon::poseidon::bn254;
 

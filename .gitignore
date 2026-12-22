@@ -10,3 +10,4 @@ web/dist/
 *.log
 parity/target/
 Prover.toml
+.solver-cursor

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  createNote, commitmentOf, leafOf, nullifierHashOf, encodeNote, decodeNote, encodeMemo, parseMemo, merklePath, FIELD_SIZE,
+  type Order, createNote, commitmentOf, leafOf, nullifierHashOf, encodeNote, decodeNote, encodeMemo, parseMemo, merklePath, FIELD_SIZE,
 } from "../shared/note.ts";
 import { poseidon2 } from "poseidon-lite";
 
@@ -28,7 +28,7 @@ test("notes are random and their hashes are domain separated", () => {
 });
 
 test("the memo round-trips and fits in a 512 byte Zcash memo", () => {
-  const order = { tier: 2500, commitment: commitmentOf(createNote(2500)), refundTo: REFUND };
+  const order: Order = { tier: 2500, commitment: commitmentOf(createNote(2500)), refundTo: REFUND };
   const memo = encodeMemo(order);
   assert.ok(Buffer.byteLength(memo) <= 512);
   assert.deepEqual(parseMemo(memo), order);

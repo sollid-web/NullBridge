@@ -313,7 +313,7 @@ function showDone(amount: number, recipient: string, result: Submission) {
     <button class="primary">Start another transfer</button>`);
   $("#route").textContent = result.route === "socks5"
     ? `Sent through ${config.routeName}`
-    : `Sent directly, so the relayer saw your IP address. ${config.routeName} failed: ${result.fallbackReason}`;
+    : `Sent directly because ${config.routeName} failed (${result.fallbackReason}). The relayer saw your IP address.`;
   if (config.explorerUrl) {
     $("#tx").innerHTML = `<a href="${config.explorerUrl}/tx/${result.txHash}" target="_blank" rel="noopener">${result.txHash}</a>`;
   } else $("#tx").textContent = result.txHash;
