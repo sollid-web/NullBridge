@@ -187,7 +187,7 @@ function showPaymentDetails(note: Note, memo: string) {
     </dl>
     <div class="row">
       <a class="button" id="wallet">Open in Zcash wallet</a>
-      ${config.demo ? '<button class="primary" id="simulate" disabled>Simulate this payment (demo)</button>' : ""}
+      ${config.simulator ? '<button class="primary" id="simulate" disabled>Simulate this payment (demo)</button>' : ""}
     </div>
     <p class="status" role="status">Waiting for your payment…</p>
     <p class="hint">The solver needs ${config.confirmations} Zcash confirmation${config.confirmations === 1 ? "" : "s"}.
@@ -294,7 +294,7 @@ function showWithdraw(note: Note) {
         },
       });
       localStorage.removeItem(STORAGE_KEY);
-      showDone(amount, getAddress(recipient), result);
+      showDone(note, amount, getAddress(recipient), result);
     } catch (error) {
       setStatus((error as Error).message, true);
       button.disabled = false;
@@ -302,10 +302,10 @@ function showWithdraw(note: Note) {
   };
 }
 
-function showDone(amount: number, recipient: string, result: Submission) {
+function showDone(note: Note, amount: number, recipient: string, result: Submission) {
   show(2, `
     <h2>${amount} USDT sent</h2>
-    <p class="lead">It is in ${recipient}. Neither chain records a link between that wallet and your Zcash payment.</p>
+    <p class="lead">It is in ${recipient}. The proof shows it came from one of the ${note.tier} USDT deposits, but not which one.</p>
     <dl class="pay">
       <div><dt>Route</dt><dd id="route"></dd></div>
       <div><dt>Transaction</dt><dd id="tx"></dd></div>
@@ -322,7 +322,11 @@ function showDone(amount: number, recipient: string, result: Submission) {
 
 // ------------------------------------------------------------------ start
 
-if (config.demo) document.querySelector(".brand")!.textContent = "NullBridge demo: test money, seeded deposits";
+const disclosure = config.simulator
+  ? "Local demo. The contracts, the proof and the relayer are real. The money, the ZEC payment and the starting deposits are not."
+  : config.chainId === 97 ? "Runs on BNB testnet and Zcash testnet. Test money only." : "";
+const priceNote = config.fixedPrice ? " The ZEC price is fixed for the demo." : "";
+document.querySelector("#disclosure")!.textContent = disclosure + priceNote;
 
 function resume(note: Note, memo?: string) {
   selectedTier = note.tier;

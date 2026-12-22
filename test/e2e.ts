@@ -76,13 +76,13 @@ try {
   step(`browser proof verified on-chain, route: "${route}", whole flow took ${seconds} s`);
 
   const provider = new JsonRpcProvider("http://127.0.0.1:8545");
-  const { pool } = await (await fetch("http://localhost:4173/api/config")).json();
+  const { pool, chainId } = await (await fetch("http://localhost:4173/api/config")).json();
   const usdt = await new Contract(pool, ["function usdt() view returns (address)"], provider).usdt();
   const balance = await new Contract(usdt, ["function balanceOf(address) view returns (uint256)"], provider).balanceOf(recipient);
   assert.equal(balance, 495n * 10n ** 18n);
   assert.equal(await provider.getBalance(recipient), 0n);
   provider.destroy();
-  step("the new wallet holds 495 USDT and has never held gas");
+  step(`on chain ${chainId}, the new wallet holds 495 USDT and has never held gas`);
 
   await page.getByRole("button", { name: "Start another transfer" }).click();
   await page.getByText("I already have a note").click();

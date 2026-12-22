@@ -24,7 +24,8 @@ export interface ClientConfig {
   zcashAddress: string;
   confirmations: number;
   routeName: string; // what the SOCKS5 proxy is, for example "Nym" or "Tor"
-  demo: boolean;
+  fixedPrice: boolean; // the ZEC price is made up; demo mode only
+  simulator: boolean; // offers a simulated Zcash payment; local demo only
 }
 
 export interface ServerOptions {
@@ -32,7 +33,7 @@ export interface ServerOptions {
   relayerUrl: string;
   socksUrl: string;
   timeoutMs: number;
-  simulatorUrl?: string; // demo mode only
+  simulatorUrl?: string; // local demo only
   pinnedPrice?: bigint; // demo mode only
 }
 

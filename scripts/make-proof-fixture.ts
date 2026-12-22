@@ -1,4 +1,4 @@
-// Generates a real proof for contracts/test/RealProof.t.sol. The pool address is deterministic there
+// Generates a real proof for contracts/test/RealProof.t.sol and for the preflight checks. The pool address is deterministic there
 // (first contract deployed by DEPLOYER), so the payout hash can be computed here.
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -22,10 +22,11 @@ const notes: Note[] = [
   { tier: 2500, nullifier: 31n, secret: 32n },
 ];
 const started = performance.now();
+const payoutHash = payoutHashOf(chainId, pool, RECIPIENT, RELAYER, fee);
 const { proof, root, nullifierHash } = await proveWithdrawal(circuit, {
   note: notes[1],
   leaves: notes.map((n) => leafOf(commitmentOf(n), n.tier)),
-  payoutHash: payoutHashOf(chainId, pool, RECIPIENT, RELAYER, fee),
+  payoutHash,
   chainId,
 });
 console.log(`proof: ${(proof.length - 2) / 2} bytes in ${Math.round(performance.now() - started)} ms`);
@@ -34,5 +35,6 @@ writeFileSync(
   JSON.stringify(
     {
       deployer: DEPLOYER, recipient: RECIPIENT, relayer: RELAYER, fee: toBeHex(fee, 32), root: toBeHex(root, 32),
-      nullifierHash: toBeHex(nullifierHash, 32), commitments: notes.map((n) => toBeHex(commitmentOf(n), 32)), proof,
+      nullifierHash: toBeHex(nullifierHash, 32),
+      publicInputs: [root, nullifierHash, payoutHash, 500n, chainId].map((n) => toBeHex(n, 32)), commitments: notes.map((n) => toBeHex(commitmentOf(n), 32)), proof,
     }, null, 2) + "\n");

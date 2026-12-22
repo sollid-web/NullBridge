@@ -2,9 +2,10 @@
 //!
 //!   orchard-listener keygen
 //!   orchard-listener scan --server <url> --from <height|tip> --confirmations <n>
+//!   orchard-listener check --server <url>
 //!   orchard-listener simulate <zatoshis> <memo>
 //!
-//! `scan` and `simulate` read the solver's incoming viewing key from SOLVER_UIVK. That key can see
+//! `scan`, `check` and `simulate` read the solver's incoming viewing key from SOLVER_UIVK. That key can see
 //! payments but cannot spend them, so this process never holds money.
 //!
 //! Zcash testnet and mainnet are past NU6.3: a payment to an Orchard address now lands in the
@@ -24,7 +25,7 @@ use tonic::transport::{Channel, ClientTlsConfig, Endpoint};
 use zcash_client_backend::proto::{
     compact_formats::{CompactOrchardAction, CompactTx},
     service::{
-        BlockId, BlockRange, ChainSpec, PoolType, TxFilter,
+        BlockId, BlockRange, ChainSpec, Empty, PoolType, TxFilter,
         compact_tx_streamer_client::CompactTxStreamerClient,
     },
 };
@@ -181,10 +182,13 @@ fn new_key() -> Result<(UnifiedIncomingViewingKey, [u8; 32])> {
     Ok((usk.to_unified_full_viewing_key().to_unified_incoming_viewing_key(), seed))
 }
 
-fn solver_ivk() -> Result<IncomingViewingKey> {
+fn solver_uivk() -> Result<UnifiedIncomingViewingKey> {
     let encoded = env::var("SOLVER_UIVK").map_err(|_| "set SOLVER_UIVK (run `orchard-listener keygen`)")?;
-    let uivk = UnifiedIncomingViewingKey::decode(&TEST_NETWORK, &encoded)?;
-    uivk.orchard().clone().ok_or_else(|| "SOLVER_UIVK has no Orchard key".into())
+    Ok(UnifiedIncomingViewingKey::decode(&TEST_NETWORK, &encoded).map_err(|e| format!("SOLVER_UIVK is not a testnet viewing key: {e}"))?)
+}
+
+fn solver_ivk() -> Result<IncomingViewingKey> {
+    solver_uivk()?.orchard().clone().ok_or_else(|| "SOLVER_UIVK has no Orchard key".into())
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -214,6 +218,13 @@ async fn main() -> Result<()> {
             let confirmations = flag(&args, "--confirmations")?.parse::<u64>()?.max(1);
             scan(&flag(&args, "--server")?, from, confirmations, &solver_ivk()?).await?;
         }
+        Some("check") => {
+            let ivk = solver_uivk()?;
+            let (address, _) = ivk.default_address(UnifiedAddressRequest::AllAvailableKeys)?;
+            let mut client = connect(&flag(&args, "--server")?).await?;
+            let info = client.get_lightd_info(Empty {}).await?.into_inner();
+            println!("{}", json!({ "address": address.encode(&TEST_NETWORK), "chain": info.chain_name, "tip": info.block_height }));
+        }
         Some("simulate") if args.len() == 3 => {
             let ivk = solver_ivk()?;
             let version = orchard::bundle::BundleVersion::ironwood_v3();
@@ -224,7 +235,7 @@ async fn main() -> Result<()> {
                 emit(&hex(&txid), 0, &payment);
             }
         }
-        _ => return Err("usage: orchard-listener keygen | scan --server URL --from HEIGHT|tip --confirmations N | simulate ZATOSHIS MEMO".into()),
+        _ => return Err("usage: orchard-listener keygen | scan --server URL --from HEIGHT|tip --confirmations N | check --server URL | simulate ZATOSHIS MEMO".into()),
     }
     Ok(())
 }

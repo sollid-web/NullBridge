@@ -1,20 +1,22 @@
 // The solver: watches Zcash for payments, funds notes on BNB Chain, and relays withdrawals.
-//   node solver/main.ts [--demo-mode]
+//   node solver/main.ts [--demo-mode] [--dry-run]
+// --dry-run checks the whole setup and exits without sending a transaction.
 import { execFile, spawn } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
-import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { promisify } from "node:util";
-import { Contract, JsonRpcProvider, parseEther, Wallet } from "ethers";
+import { Contract, JsonRpcProvider, parseEther } from "ethers";
 import { poolAt } from "../shared/pool.ts";
 import { solverConfig } from "./config.ts";
 import { createInbox } from "./inbox.ts";
 import { createOrderHandler } from "./orders.ts";
 import { agreePrice } from "./price.ts";
+import { DEFAULT_LIGHTWALLETD, LISTENER, preflight, report } from "./preflight.ts";
 import { createRelayer } from "./relayer.ts";
+import { SteadyWallet } from "./wallet.ts";
 
-const LISTENER = join(import.meta.dirname, "../orchard-listener/target/release/orchard-listener");
+if (process.argv.includes("--dry-run")) process.exit(report(await preflight(process.env)));
 
 function required(name: string): string {
   const value = process.env[name];
@@ -23,11 +25,12 @@ function required(name: string): string {
 }
 const log = (message: string) => console.log(`[solver] ${message}`);
 
-const provider = new JsonRpcProvider(required("RPC_URL"), undefined, { pollingInterval: 500 });
+const provider = new JsonRpcProvider(required("RPC_URL"), undefined, { pollingInterval: 500, cacheTimeout: -1 });
 const { chainId } = await provider.getNetwork();
+if (String(chainId) !== required("CHAIN_ID")) throw new Error(`RPC_URL is chain ${chainId}, but CHAIN_ID is ${process.env.CHAIN_ID}.`);
 const { demo, confirmations, pinnedPrice } = solverConfig(process.argv, process.env, chainId);
-const solver = new Wallet(required("SOLVER_PRIVATE_KEY"), provider);
-const relayerWallet = new Wallet(required("RELAYER_PRIVATE_KEY"), provider);
+const solver = new SteadyWallet(required("SOLVER_PRIVATE_KEY"), provider);
+const relayerWallet = new SteadyWallet(required("RELAYER_PRIVATE_KEY"), provider);
 if (solver.address === relayerWallet.address) throw new Error("Use different keys for the solver and the relayer.");
 required("SOLVER_UIVK");
 if (!existsSync(LISTENER)) throw new Error("Build the Zcash listener first: npm run build:listener");
@@ -42,6 +45,9 @@ if ((await usdt.allowance(solver.address, pool.target)) < bondTarget * 100n) {
 }
 const bond: bigint = await pool.bond(solver.address);
 if (bond < bondTarget) await (await pool.postBond(bondTarget - bond)).wait();
+
+// Without this a signal skips the "exit" handlers, and the Zcash listener would keep running on its own.
+for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => process.exit(0));
 
 const cursorFile = process.env.SOLVER_CURSOR ?? ".solver-cursor";
 const inbox = createInbox({
@@ -59,7 +65,7 @@ const toPayment = (line: { txid: string; output: string; height: number; zatoshi
 });
 
 async function watchZcash() {
-  const server = process.env.LIGHTWALLETD_URL ?? "https://testnet.zec.rocks:443";
+  const server = process.env.LIGHTWALLETD_URL ?? DEFAULT_LIGHTWALLETD;
   for (;;) {
     const from = existsSync(cursorFile) ? readFileSync(cursorFile, "utf8") : (process.env.ZCASH_FROM_HEIGHT ?? "tip");
     log(`watching Zcash testnet from block ${from}, ${confirmations} confirmation(s)`);
@@ -77,7 +83,7 @@ async function watchZcash() {
   }
 }
 
-/** Demo only: encrypts a payment to the solver's real address and decrypts it again, without broadcasting. */
+/** Local demo only: encrypts a payment to the solver's real address and decrypts it again, without broadcasting. */
 function startSimulator(port: number) {
   createServer(async (req, res) => {
     let body = "";
@@ -98,6 +104,6 @@ function startSimulator(port: number) {
 const relayerPort = Number(process.env.RELAYER_PORT ?? 8787);
 createRelayer({ pool: poolAt(required("POOL"), relayerWallet), address: relayerWallet.address, minFeeBps: 100n })
   .listen(relayerPort, () => log(`relayer ${relayerWallet.address} listening on port ${relayerPort}`));
-if (demo) startSimulator(Number(process.env.SIMULATOR_PORT ?? 8788));
+if (demo && process.env.SIMULATOR_PORT) startSimulator(Number(process.env.SIMULATOR_PORT));
 log(`ready: solver ${solver.address}, pool ${pool.target}, chain ${chainId}${demo ? ", DEMO MODE" : ""}`);
 await watchZcash();

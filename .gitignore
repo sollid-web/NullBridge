@@ -11,3 +11,5 @@ web/dist/
 parity/target/
 Prover.toml
 .solver-cursor
+.env.*
+!.env.testnet.example

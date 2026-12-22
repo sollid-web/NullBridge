@@ -74,7 +74,7 @@ contract RealProofTest is Test {
     }
 
     /// No public input is free: changing any one of the five breaks the proof.
-    function test_everyPublicInputIsBoundByTheProof() public {
+    function test_everyPublicInputIsBoundByTheProof() public view {
         bytes32[] memory inputs = new bytes32[](5);
         inputs[0] = bytes32(root);
         inputs[1] = bytes32(nullifierHash);

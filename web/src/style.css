@@ -29,6 +29,8 @@ h1 { font-size: clamp(1.75rem, 3vw, 2.75rem); line-height: 1.08; letter-spacing:
 .mark.new { animation: join 700ms cubic-bezier(0.2, 0.9, 0.3, 1); }
 @keyframes join { from { transform: scale(0); } 60% { transform: scale(1.25); } }
 .gauge-text { margin-top: 1rem; font-size: 1.25rem; line-height: 1.35; max-width: 34ch; }
+.disclosure { margin-top: 1rem; max-width: 46ch; }
+.disclosure:empty { display: none; }
 .gauge-text b { font-variant-numeric: tabular-nums; }
 
 main { padding: clamp(1.5rem, 5vw, 4rem) clamp(1.25rem, 5vw, 5rem); max-width: 46rem; }

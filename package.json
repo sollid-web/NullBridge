@@ -7,7 +7,7 @@
     "node": ">=22.18"
   },
   "scripts": {
-    "check:circuit": "cd circuits && nargo check && nargo test",
+    "check:circuit": "cd circuits && nargo test",
     "test:parity": "node --test parity/parity.test.ts",
     "test:contracts": "cd contracts && node ../node_modules/@foundry-rs/forge/bin.mjs test",
     "build:circuit": "./scripts/build-circuit.sh",
@@ -22,7 +22,13 @@
     "typecheck": "tsc",
     "recover": "node scripts/recover.ts",
     "deploy": "node scripts/deploy.ts",
-    "test": "npm run typecheck && npm run test:contracts && npm run test:node && npm run test:listener"
+    "test": "npm run typecheck && npm run test:contracts && npm run test:node && npm run test:listener",
+    "verify:circuit": "./scripts/build-circuit.sh --verify",
+    "testnet:deploy:check": "node --env-file=.env.testnet scripts/deploy.ts --dry-run",
+    "testnet:deploy": "node --env-file=.env.testnet scripts/deploy.ts",
+    "testnet:check": "node --env-file=.env.testnet solver/main.ts --dry-run",
+    "testnet:solver": "node --env-file=.env.testnet solver/main.ts",
+    "testnet:client": "node --env-file=.env.testnet client/main.ts"
   },
   "dependencies": {
     "@aztec/bb.js": "5.3.0",

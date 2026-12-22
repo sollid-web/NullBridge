@@ -1,9 +1,11 @@
 // Deploys the bridge contracts. As a command:
-//   RPC_URL=... PRIVATE_KEY=0x... [USDT=0x...] node scripts/deploy.ts
+//   RPC_URL=... PRIVATE_KEY=0x... [USDT=0x...] node scripts/deploy.ts [--dry-run]
+// --dry-run checks everything and sends nothing.
 // Without USDT set, it deploys a mintable MockUSDT (testnets only).
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ContractFactory, JsonRpcProvider, NonceManager, Wallet, type Signer } from "ethers";
+import { deployDryRun, report } from "../solver/preflight.ts";
 
 const OUT = join(import.meta.dirname, "../contracts/out");
 
@@ -41,10 +43,16 @@ export async function deployBridge(
 }
 
 if (import.meta.main) {
+  if (process.argv.includes("--dry-run")) {
+    process.exit(report(await deployDryRun(process.env)));
+  }
   const { RPC_URL, PRIVATE_KEY, USDT } = process.env;
   if (!RPC_URL || !PRIVATE_KEY) throw new Error("Set RPC_URL and PRIVATE_KEY.");
   const provider = new JsonRpcProvider(RPC_URL);
   const { chainId } = await provider.getNetwork();
+  if (process.env.CHAIN_ID && String(chainId) !== process.env.CHAIN_ID) {
+    throw new Error(`RPC_URL is chain ${chainId}, but CHAIN_ID is ${process.env.CHAIN_ID}.`);
+  }
   if (chainId === 56n && !USDT) throw new Error("Set USDT: MockUSDT must never be used on BNB Chain mainnet.");
   const deployment = await deployBridge(new NonceManager(new Wallet(PRIVATE_KEY, provider)), { usdt: USDT });
   console.log(JSON.stringify({ chainId: Number(chainId), ...deployment }, null, 2));

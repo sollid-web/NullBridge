@@ -24,6 +24,7 @@ export const POOL_ABI = [
   "function withdrawals(uint256 tier) view returns (uint256)",
   "function unit() view returns (uint256)",
   "function usdt() view returns (address)",
+  "function verifier() view returns (address)",
   "error BadTier()", "error BadAddress()", "error NotAField()", "error OrderExists()", "error CommitmentReused()",
   "error InsufficientBond()", "error OrderNotOpen()", "error NotSolver()", "error TooEarly()", "error NothingOwed()",
   "error UnknownRoot()", "error NullifierSpent()", "error FeeTooHigh()", "error InvalidProof()",
