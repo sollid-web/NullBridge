@@ -1,0 +1,12 @@
+node_modules/
+contracts/out/
+contracts/cache/
+contracts/broadcast/
+circuits/target/
+orchard-listener/target/
+web/dist/
+.demo/
+.env
+*.log
+parity/target/
+Prover.toml

@@ -1,0 +1,31 @@
+{
+  "name": "nullbridge",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "check:circuit": "cd circuits && nargo check && nargo test",
+    "test:parity": "node --test test/parity.test.ts",
+    "test:contracts": "cd contracts && node ../node_modules/@foundry-rs/forge/bin.mjs test",
+    "build:circuit": "./scripts/build-circuit.sh"
+  },
+  "dependencies": {
+    "@aztec/bb.js": "5.3.0",
+    "@noir-lang/noir_js": "1.1.0",
+    "@openzeppelin/contracts": "5.6.1",
+    "ethers": "6.18.0",
+    "poseidon-lite": "0.3.0",
+    "poseidon-solidity": "0.0.5",
+    "socks-proxy-agent": "10.1.0"
+  },
+  "devDependencies": {
+    "@foundry-rs/anvil": "1.7.1",
+    "@foundry-rs/forge": "1.7.1",
+    "@types/node": "22.20.8",
+    "typescript": "7.1.2",
+    "vite": "8.4.5"
+  }
+}
