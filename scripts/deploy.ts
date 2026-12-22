@@ -32,13 +32,13 @@ export interface Deployment {
 
 export async function deployBridge(
   signer: Signer,
-  options: { usdt?: string; fillWindow?: number; slashGrace?: number } = {},
+  options: { usdt?: string; reserveWindow?: number; respondWindow?: number } = {},
 ): Promise<Deployment> {
-  const { fillWindow = 1800, slashGrace = 1800 } = options;
+  const { reserveWindow = 7200, respondWindow = 3600 } = options;
   const usdt = options.usdt ?? (await deploy(signer, "MockUSDT"));
   const PoseidonT3 = await deploy(signer, "PoseidonT3");
   const verifier = await deploy(signer, "HonkVerifier");
-  const pool = await deploy(signer, "ZecShieldedPool", [verifier, usdt, fillWindow, slashGrace], { PoseidonT3 });
+  const pool = await deploy(signer, "ZecShieldedPool", [verifier, usdt, reserveWindow, respondWindow], { PoseidonT3 });
   return { pool, usdt };
 }
 

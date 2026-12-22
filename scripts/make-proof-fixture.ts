@@ -14,15 +14,16 @@ const RECIPIENT = getAddress("0x000000000000000000000000000000000000beef");
 const RELAYER = getAddress("0x000000000000000000000000000000000000fee5");
 const chainId = 31337n;
 const fee = 5n * 10n ** 18n;
+const gasStipend = 5n * 10n ** 14n;
 const pool = getCreateAddress({ from: DEPLOYER, nonce: 0 });
 
 const notes: Note[] = [
   { tier: 100, nullifier: 11n, secret: 12n },
   { tier: 500, nullifier: 21n, secret: 22n }, // the one being withdrawn
-  { tier: 2500, nullifier: 31n, secret: 32n },
+  { tier: 100, nullifier: 31n, secret: 32n },
 ];
 const started = performance.now();
-const payoutHash = payoutHashOf(chainId, pool, RECIPIENT, RELAYER, fee);
+const payoutHash = payoutHashOf(chainId, pool, RECIPIENT, RELAYER, fee, gasStipend);
 const { proof, root, nullifierHash } = await proveWithdrawal(circuit, {
   note: notes[1],
   leaves: notes.map((n) => leafOf(commitmentOf(n), n.tier)),
@@ -34,7 +35,8 @@ writeFileSync(
   join(ROOT, "contracts/test/fixtures/withdrawal.json"),
   JSON.stringify(
     {
-      deployer: DEPLOYER, recipient: RECIPIENT, relayer: RELAYER, fee: toBeHex(fee, 32), root: toBeHex(root, 32),
+      deployer: DEPLOYER, recipient: RECIPIENT, relayer: RELAYER, fee: toBeHex(fee, 32),
+      gasStipend: toBeHex(gasStipend, 32), root: toBeHex(root, 32),
       nullifierHash: toBeHex(nullifierHash, 32),
       publicInputs: [root, nullifierHash, payoutHash, 500n, chainId].map((n) => toBeHex(n, 32)), commitments: notes.map((n) => toBeHex(commitmentOf(n), 32)), proof,
     }, null, 2) + "\n");

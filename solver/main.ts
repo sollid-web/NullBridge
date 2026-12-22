@@ -10,7 +10,7 @@ import { Contract, JsonRpcProvider, parseEther } from "ethers";
 import { poolAt } from "../shared/pool.ts";
 import { solverConfig } from "./config.ts";
 import { createInbox } from "./inbox.ts";
-import { createOrderHandler } from "./orders.ts";
+import { createSolver } from "./orders.ts";
 import { agreePrice } from "./price.ts";
 import { DEFAULT_LIGHTWALLETD, LISTENER, preflight, report } from "./preflight.ts";
 import { createRelayer } from "./relayer.ts";
@@ -50,15 +50,19 @@ if (bond < bondTarget) await (await pool.postBond(bondTarget - bond)).wait();
 for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => process.exit(0));
 
 const cursorFile = process.env.SOLVER_CURSOR ?? ".solver-cursor";
+let zcashSeenAt = 0; // Unix time at which the listener was last up to date
+const orders = createSolver({
+  pool, address: solver.address, txRefKey: solver.privateKey,
+  zecPrice: async () => pinnedPrice ?? agreePrice(),
+  seesZcash: (since) => zcashSeenAt > since,
+});
 const inbox = createInbox({
-  handle: createOrderHandler({
-    pool, solver: solver.address, txRefKey: solver.privateKey,
-    zecPrice: async () => pinnedPrice ?? agreePrice(),
-  }),
+  handle: orders.handlePayment,
   saveCursor: (height) => writeFileSync(cursorFile, String(height)),
   log,
 });
 setInterval(() => void inbox.retry(), 15_000);
+setInterval(() => void orders.housekeeping().catch((e: Error) => log(`housekeeping failed, will retry: ${e.message}`)), 15_000);
 
 const toPayment = (line: { txid: string; output: string; height: number; zatoshis: string; memo: string }) => ({
   ...line, zatoshis: BigInt(line.zatoshis),
@@ -76,7 +80,10 @@ async function watchZcash() {
     for await (const text of createInterface({ input: listener.stdout })) {
       const line = JSON.parse(text);
       if (line.type === "payment") await inbox.payment(toPayment(line));
-      else inbox.scanned(line.height);
+      else {
+        inbox.scanned(line.height);
+        if (line.tip - line.height <= confirmations) zcashSeenAt = Date.now() / 1000;
+      }
     }
     log("lost the Zcash connection, retrying in 5 s");
     await new Promise((r) => setTimeout(r, 5_000));
@@ -102,7 +109,7 @@ function startSimulator(port: number) {
 }
 
 const relayerPort = Number(process.env.RELAYER_PORT ?? 8787);
-createRelayer({ pool: poolAt(required("POOL"), relayerWallet), address: relayerWallet.address, minFeeBps: 100n })
+createRelayer({ pool: poolAt(required("POOL"), relayerWallet), address: relayerWallet.address, minFeeBps: 100n, reserve: orders.reserve })
   .listen(relayerPort, () => log(`relayer ${relayerWallet.address} listening on port ${relayerPort}`));
 if (demo && process.env.SIMULATOR_PORT) startSimulator(Number(process.env.SIMULATOR_PORT));
 log(`ready: solver ${solver.address}, pool ${pool.target}, chain ${chainId}${demo ? ", DEMO MODE" : ""}`);

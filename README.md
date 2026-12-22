@@ -2,8 +2,11 @@
 
 Move money from Zcash to BNB Chain without leaving a public trail that connects your two wallets.
 
-You send shielded ZEC. A solver pays the same value in USDT into a shared pool on BNB Chain. You withdraw it to a
-brand new wallet with a zero-knowledge proof that says "one of these deposits is mine" and never says which one.
+A solver locks its own money for you on BNB Chain. You send it shielded ZEC. It pays the same value in USDT into a
+shared pool. You withdraw to a brand new wallet with a zero-knowledge proof that says "one of these deposits is mine"
+and never says which one.
+
+**The trade-off, stated plainly: shielded ZEC leg preserved; bonded solver trade-off disclosed—not trustless.**
 
 ## Two-minute demo
 
@@ -17,11 +20,25 @@ npm run demo       # then open http://localhost:4173
 
 1. **Look at the yellow panel.** Every mark is a deposit your withdrawal could have come from. That crowd is the privacy.
 2. **Pick 500 USDT and save the note.** The note is a secret made in your browser. It is the only way to collect.
-3. **Press "Simulate this payment".** The solver decrypts the note, checks the price, locks its bond and pays the pool.
-   The crowd grows by one.
-4. **Withdraw to a new, empty wallet.** Your browser makes the proof in about 10 seconds. A relayer pays the gas.
-   The wallet receives 495 USDT and has never held BNB.
+   The app shows where to pay only after it has seen the solver's 550 USDT locked on-chain.
+3. **Press "Simulate this payment".** The solver decrypts the payment and pays the pool. The crowd grows by one.
+4. **Withdraw to a new, empty wallet.** Your browser makes the proof in about 10 seconds. The wallet receives 495 USDT
+   and 0.0005 BNB for gas, so it can spend the money without help from a wallet linked to you.
 5. **Try the same note again.** The pool refuses it.
+
+## Custody or linkability: what we chose
+
+[ZeroLine](https://github.com/phucpm89/zeroline-bnb) solves the same problem with an atomic swap. As we read its code
+in December 2026:
+
+| | ZeroLine | NullBridge |
+| --- | --- | --- |
+| Can the other side take your ZEC? | No. The swap completes or you get a refund | **Yes, if the solver lies.** Silence costs it its bond; a false "I was not paid" does not |
+| ZEC payment | Transparent script; address and amount are public | Shielded; amount, sender and memo are encrypted |
+| Public value on both chains | The same hash lock | None. The solver publishes a keyed hash that only it can match to a payment |
+| Who can still link the two sides | Anyone who compares hash locks | The solver knows which deposit you paid for, but not which withdrawal is yours |
+
+If losing the money to a dishonest solver worries you more than being traced, choose an atomic swap.
 
 ## What is proven, and what is not yet
 
@@ -33,7 +50,8 @@ npm run demo       # then open http://localhost:4173
 | The same flow works on a private copy of the live BNB testnet (chain 97) | `FORK_URL=https://bsc-testnet-rpc.publicnode.com npm run test:e2e` |
 | Live BNB testnet nodes run our verifier: they accept a valid proof and reject it for another tier. This is a read-only call; nothing is deployed | `RPC_URL=https://bsc-testnet-rpc.publicnode.com npm run deploy -- --dry-run`. Without a funded key it ends in "Not ready"; look for the `ok   Verifier` line |
 | Double withdrawals, changed recipients, wrong tiers and wrong chains are refused | `npm run test:contracts` |
-| A solver that disappears is slashed, and the user is paid from its bond | `node --test test/recover.test.ts` |
+| If a solver goes silent, its bond funds the user's note inside the pool. Double claims and replays are refused | `node --test test/recover.test.ts` |
+| The new wallet makes its first transfer with the BNB it received | `npm run test:e2e` |
 | If the SOCKS5 proxy is down, the withdrawal goes directly and says so | `SOCKS_URL=socks5h://127.0.0.1:1 npm run test:e2e` |
 | The listener reads live Zcash testnet blocks, including Ironwood outputs | `cd orchard-listener && cargo test --release -- --ignored` |
 | The verifier contract is built from `circuits/src/main.nr`, byte for byte | `npm run verify:circuit` |
@@ -44,6 +62,7 @@ npm run demo       # then open http://localhost:4173
 | --- | --- |
 | A real ZEC payment, sent on Zcash testnet and picked up by the solver | Testnet ZEC |
 | Contracts deployed on the public BNB testnet | tBNB |
+| A payment from the real NoirWallet extension. We use its official adapter, tested against a stand-in extension | NoirWallet with testnet ZEC |
 | A withdrawal sent through the real Nym network or Tor. So far only through a local SOCKS5 proxy | A Nym or Tor client, and a relayer with a public address |
 
 In the local demo the money, the ZEC payment and the starting deposits are not real. "Simulate this payment" encrypts a
@@ -51,32 +70,43 @@ Zcash note to the solver's address and decrypts it again, but never broadcasts i
 
 ## How it works
 
-1. **Note.** Your browser makes two random numbers. Their hash, the *commitment*, goes into the encrypted Zcash memo.
-2. **Solver.** `orchard-listener` finds the payment with a view-only key. The solver checks that it is worth the tier
-   plus 2% (at least two exchanges must agree on the price), locks its bond with `acceptOrder`, then pays USDT into
-   the pool with `depositFromSolver`.
-3. **Pool.** The contract hashes the commitment together with the amount really paid and adds it to a Merkle tree.
-4. **Withdrawal.** Your browser proves it knows a note in the tree. A relayer pays the gas. The request reaches the
-   relayer through SOCKS5 (Nym or Tor), so it doesn't see your IP address.
+1. **Note.** Your browser makes two random numbers. Their hash is the *commitment*.
+2. **Reservation.** The solver locks the amount plus 10% with `reserveOrder` and fixes the ZEC price. The app checks this
+   on-chain, and compares the price with public exchanges, before it shows you where to pay.
+3. **Payment.** You send shielded ZEC with the commitment in the encrypted memo, from NoirWallet or any wallet that
+   supports memos. `orchard-listener` finds it with a view-only key, and the solver pays with `depositFromSolver`.
+4. **Pool.** The contract hashes the commitment together with the amount really paid and adds it to a Merkle tree.
+5. **Withdrawal.** Your browser proves it knows a note in the tree. A relayer pays the gas and adds 0.0005 BNB, in return
+   for 1% of the USDT.
+
+Reservations and withdrawals go through SOCKS5 (Nym or Tor), so the solver and relayer don't see your IP address.
+
+**If the solver goes silent:** you tell the pool "I paid". The solver has one hour to pay or to deny it. If it does
+neither, its bond funds your note in the pool. You then withdraw like anyone else. No address of yours is recorded.
 
 | Attack | What stops it |
 | --- | --- |
 | Withdraw twice | One nullifier per note. `n` and `n + p` cannot both be used |
-| Pay in 100, withdraw 2,500 | The pool hashes the tier into the leaf itself; the proof must match it |
-| Copy a pending withdrawal and change the recipient | Recipient, relayer, fee, pool and chain are bound into the proof |
+| Pay in 100, withdraw 500 | The pool hashes the tier into the leaf itself; the proof must match it |
+| Copy a pending withdrawal and change the recipient | Recipient, relayer, fee, gas stipend, pool and chain are bound into the proof |
 | Replay on another chain | `chainId` is a public input and part of the nullifier |
-| Solver keeps the ZEC after confirming | After the deadline and grace period, anyone can slash it: the user is owed the tier plus 10% |
-| Claim both late funding and non-funding | An order ends in exactly one of `Funded`, `FundedLate` or `Slashed` |
-| Zcash payment processed twice | The order's on-chain status is the only record, keyed by payment and commitment |
+| Solver takes the ZEC and goes silent | After one hour anyone can make its bond fund the note, and earns the 10% for doing so |
+| Solver takes the ZEC and denies it | **Nothing on-chain.** The reservation is public evidence of what it agreed to, no more |
+| Claim twice, or get both the payment and the bond | An order can be funded once: by the solver or from its bond, never both |
+| Someone else claims for your note | The claim needs a secret that only the note's owner can derive |
+| One Zcash payment funds two notes | The pool refuses a payment reference that was already used |
 
 Public inputs, in order: `root, nullifier_hash, payout_hash, exit_tier, chain_id`.
 
 ## Limits
 
-- **You trust the solver until it confirms your payment on BNB Chain.** BNB Chain cannot see Zcash, so the bond only
-  covers you from `acceptOrder` on. A payment that is too small or has a wrong memo needs a manual refund.
+- **You trust the solver not to lie.** BNB Chain cannot see Zcash, so the contract cannot check a denial. A payment that
+  is late, too small or has a wrong memo needs the solver's help.
+- **Free reservations can be abused.** Anyone can reserve without paying and tie up the solver's bond for two hours. An
+  honest solver that stays offline for an hour can also lose bond to a false claim.
 - **Privacy depends on the crowd and on timing.** Withdrawing seconds after a deposit is easy to guess. The app shows
   the size of the crowd. The solver knows which deposit came from which Zcash payment, but not who withdrew it.
+  Two amounts only, because every extra one splits the crowd.
 - **If SOCKS5 fails, the app sends directly by default** and tells you so. Untick the box to forbid that.
 - **Not audited.** Neither this code nor the generated verifier. Test money only.
 
@@ -103,8 +133,9 @@ that means 10 Zcash confirmations and a live price. Demo mode is refused on BNB 
 Optional settings: `ZCASH_FROM_HEIGHT` (first block to scan, default the newest), `RELAYER_PORT`, `SOLVER_CURSOR`,
 `SUBMIT_TIMEOUT_MS`, `EXPLORER_URL`, `CLIENT_PORT`.
 
-If a solver confirmed your payment and then disappeared:
+If you paid and the solver went silent, run this once to claim, and again after the time it prints:
 `RPC_URL=… POOL=0x… SOLVER=0x… PRIVATE_KEY=0x… npm run recover -- <note>`
+The key only pays gas. Don't use a wallet that people know is yours.
 
 ## Tests and exact versions
 

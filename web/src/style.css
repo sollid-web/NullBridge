@@ -42,7 +42,7 @@ p.lead { color: var(--ink-soft); margin-bottom: 1.75rem; max-width: 58ch; }
 
 fieldset { border: 0; padding: 0; margin-bottom: 1.5rem; }
 legend, label.above { display: block; font-weight: 600; margin-bottom: 0.4rem; }
-.tiers { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.625rem; }
+.tiers { display: grid; grid-template-columns: repeat(2, 1fr); gap: 0.625rem; }
 .tiers label { background: var(--field); border: 1.5px solid var(--line); border-radius: 0.5rem; padding: 0.875rem; cursor: pointer; }
 .tiers label:has(:checked) { border-color: var(--ink); box-shadow: inset 0 0 0 1.5px var(--ink); }
 .tiers label:has(:focus-visible) { outline: 3px solid var(--yellow); outline-offset: 2px; }
@@ -80,6 +80,7 @@ button:disabled { opacity: 0.55; cursor: default; }
 .status { min-height: 1.6em; font-weight: 600; margin-bottom: 1rem; }
 .error { color: var(--alert); }
 details { margin-top: 2rem; }
+code { display: block; margin-top: 0.75rem; padding: 0.75rem 0.875rem; background: var(--field); border: 1.5px solid var(--line); border-radius: 0.5rem; overflow-wrap: anywhere; }
 summary { cursor: pointer; font-weight: 600; margin-bottom: 0.75rem; }
 
 @media (max-width: 56rem) {

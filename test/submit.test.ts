@@ -3,9 +3,10 @@ import assert from "node:assert/strict";
 import { createServer as createHttp, type Server } from "node:http";
 import { createServer as createTcp, type AddressInfo } from "node:net";
 import { startSocksProxy } from "../scripts/socks-proxy.ts";
-import { submitWithdrawal } from "../client/submit.ts";
+import { submit, type Transport } from "../client/submit.ts";
 
 const payload = { nullifierHash: "0x1" };
+const submitWithdrawal = (transport: Transport, body: object) => submit<{ txHash: string }>(transport, "/withdraw", body);
 let relayer: Server;
 let relayerUrl: string;
 let received: unknown[] = [];
@@ -67,4 +68,10 @@ test("a relayer's refusal is final: it is not retried over the direct route", as
   reply = { status: 400, body: { error: "This note was already withdrawn." } };
   await assert.rejects(submitWithdrawal(base(), payload), /already withdrawn/);
   assert.equal(received.length, 1);
+});
+
+test("when no route reaches the solver, the message says that and not just a network code", async () => {
+  await assert.rejects(
+    submitWithdrawal({ ...base(), relayerUrl: "http://127.0.0.1:1", socksUrl: "socks5h://127.0.0.1:1" }, payload),
+    /The solver can't be reached \(.*ECONNREFUSED.*\)\. Try again later\./);
 });

@@ -5,7 +5,8 @@ import { createServer, type IncomingMessage } from "node:http";
 import { extname, join, normalize } from "node:path";
 import { quoteZatoshis } from "../shared/quote.ts";
 import { agreePrice } from "../solver/price.ts";
-import { submitWithdrawal } from "./submit.ts";
+import { TIERS } from "../shared/note.ts";
+import { submit } from "./submit.ts";
 
 const DIST = join(import.meta.dirname, "../web/dist");
 const TYPES: Record<string, string> = {
@@ -19,6 +20,7 @@ export interface ClientConfig {
   rpcUrl: string;
   explorerUrl?: string;
   pool: string;
+  solver: string; // whose bond must be locked before the user pays
   relayer: string;
   relayerFeeBps: number;
   zcashAddress: string;
@@ -50,11 +52,12 @@ export function createClientServer(options: ServerOptions) {
     if (req.method === "GET" && path === "/api/config") return config;
     if (req.method === "GET" && path === "/api/quote") {
       const price = pinnedPrice ?? (await agreePrice());
-      return Object.fromEntries([100, 500, 2500].map((tier) => [tier, `${quoteZatoshis(tier, price)}`]));
+      return Object.fromEntries(TIERS.map((tier) => [tier, `${quoteZatoshis(tier, price)}`]));
     }
-    if (req.method === "POST" && path === "/api/withdraw") {
+    if (req.method === "POST" && (path === "/api/reserve" || path === "/api/withdraw")) {
       const { allowDirect, payload } = await readJson(req);
-      return submitWithdrawal({ relayerUrl, socksUrl, timeoutMs, allowDirect: allowDirect === true }, payload);
+      const target = path === "/api/reserve" ? "/reserve" : "/withdraw";
+      return submit({ relayerUrl, socksUrl, timeoutMs, allowDirect: allowDirect === true }, target, payload);
     }
     if (req.method === "POST" && path === "/api/simulate-payment" && simulatorUrl) {
       const response = await fetch(simulatorUrl, { method: "POST", body: JSON.stringify(await readJson(req)) });

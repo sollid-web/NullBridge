@@ -7,7 +7,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Contract, JsonRpcProvider, NonceManager, parseEther, Wallet } from "ethers";
-import { commitmentOf, createNote, type Tier } from "../shared/note.ts";
+import { claimHashOf, commitmentOf, createNote, type Tier } from "../shared/note.ts";
 import { poolAt } from "../shared/pool.ts";
 import { deployBridge } from "./deploy.ts";
 import { startSocksProxy } from "./socks-proxy.ts";
@@ -16,7 +16,7 @@ const ROOT = join(import.meta.dirname, "..");
 const STATE = join(ROOT, ".demo");
 const LISTENER = join(ROOT, "orchard-listener/target/release/orchard-listener");
 const RPC_URL = "http://127.0.0.1:8545";
-const SEED: Record<Tier, number> = { 100: 23, 500: 12, 2500: 4 };
+const SEED: Record<Tier, number> = { 100: 23, 500: 12 };
 
 for (const [path, command] of [
   [LISTENER, "npm run build:listener"],
@@ -74,10 +74,10 @@ await (await usdt.approve(poolAddress, 2n ** 256n - 1n)).wait();
 await (await pool.postBond(parseEther("20000"))).wait();
 for (const [tier, count] of Object.entries(SEED)) {
   for (let i = 0; i < count; i++) {
-    const txRef = "0x" + randomBytes(32).toString("hex");
-    const commitment = commitmentOf(createNote(Number(tier) as Tier));
-    await (await pool.acceptOrder(txRef, commitment, tier, solver.address)).wait();
-    await (await pool.depositFromSolver(await pool.orderIdOf(solver.address, txRef, commitment))).wait();
+    const note = createNote(Number(tier) as Tier);
+    const commitment = commitmentOf(note);
+    await (await pool.reserveOrder(commitment, tier, 1n, claimHashOf(note))).wait();
+    await (await pool.depositFromSolver(await pool.orderIdOf(solver.address, commitment), randomBytes(32))).wait();
   }
 }
 console.log(`[demo] contracts deployed on chain ${chainId}, pool ${poolAddress}, seeded deposits ${JSON.stringify(SEED)}`);
@@ -85,12 +85,12 @@ provider.destroy();
 
 const socksUrl = process.env.SOCKS_URL ?? (await startSocksProxy(0)).url;
 start("solver/main.ts", [], {
-    DEMO_MODE: "1", CHAIN_ID: String(chainId), SIMULATOR_PORT: "8788",
+  DEMO_MODE: "1", CHAIN_ID: String(chainId), SIMULATOR_PORT: "8788",
   RPC_URL, POOL: poolAddress, SOLVER_PRIVATE_KEY: solver.privateKey, RELAYER_PRIVATE_KEY: relayer.privateKey,
   SOLVER_UIVK: zcash.uivk, SOLVER_CURSOR: join(STATE, "cursor"),
 });
 start("client/main.ts", [], {
-  RPC_URL, POOL: poolAddress, CHAIN_ID: String(chainId), DEMO_MODE: "1", RELAYER_ADDRESS: relayer.address, RELAYER_URL: "http://127.0.0.1:8787",
+  RPC_URL, POOL: poolAddress, CHAIN_ID: String(chainId), DEMO_MODE: "1", SOLVER_ADDRESS: solver.address, RELAYER_ADDRESS: relayer.address, RELAYER_URL: "http://127.0.0.1:8787",
   SOLVER_ZCASH_ADDRESS: zcash.address, SIMULATOR_URL: "http://127.0.0.1:8788", SOCKS_URL: socksUrl,
   ROUTE_NAME: process.env.ROUTE_NAME ?? (process.env.SOCKS_URL ? "your SOCKS5 proxy" : "the local test proxy"),
   SUBMIT_TIMEOUT_MS: process.env.SUBMIT_TIMEOUT_MS ?? "20000",

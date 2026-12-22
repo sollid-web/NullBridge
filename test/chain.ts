@@ -8,7 +8,7 @@ import { poolAt } from "../shared/pool.ts";
 const ANVIL = join(import.meta.dirname, "../node_modules/@foundry-rs/anvil/bin.mjs");
 export const usd = (n: number) => parseEther(String(n));
 
-export async function startChain(options: { fillWindow?: number; slashGrace?: number } = {}) {
+export async function startChain(options: { reserveWindow?: number; respondWindow?: number } = {}) {
   const anvil = spawn(process.execPath, [ANVIL, "--port", "0"], { stdio: ["ignore", "pipe", "inherit"] });
   const port = await new Promise<string>((resolve, reject) => {
     let log = "";

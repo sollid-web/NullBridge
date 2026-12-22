@@ -53,14 +53,15 @@ test("accounts without gas fail with the faucet link", async () => {
 });
 
 test("a bond that cannot cover the largest order fails, and so does a solver that cannot pay for it", async () => {
-  assert.match(failures(await run({ SOLVER_BOND_USDT: "2749" })), /at least 2750 /);
-  assert.equal(failures(await run({ SOLVER_BOND_USDT: "2750" })), "");
-  assert.match(failures(await run({ SOLVER_BOND_USDT: "200000" })), /Solver USDT.*needs 192500/);
+  assert.match(failures(await run({ SOLVER_BOND_USDT: "549" })), /at least 550 /);
+  assert.equal(failures(await run({ SOLVER_BOND_USDT: "550" })), "");
+  assert.match(failures(await run({ SOLVER_BOND_USDT: "200000" })), /Solver USDT.*needs 190500/);
 });
 
 test("a shared solver and relayer key, or a relayer address that is not the key's, fail", async () => {
   assert.match(failures(await run({ RELAYER_PRIVATE_KEY: chain.solver.privateKey })), /different keys/);
   assert.match(failures(await run({ RELAYER_ADDRESS: chain.solver.address })), /RELAYER_ADDRESS is not/);
+  assert.match(failures(await run({ SOLVER_ADDRESS: relayer.address })), /SOLVER_ADDRESS is not/);
 });
 
 test("telling users to pay an address the solver cannot see fails", async () => {

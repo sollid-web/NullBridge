@@ -1,12 +1,16 @@
-// Turns a confirmed Zcash payment into a funded note on BNB Chain.
+// The solver's side of an order: promise first, then fund.
 //
-// There is no local order database. The order's status on-chain is the record, so handling the
-// same (payment, commitment) again after a retry, a rescan or a crash can never fund it twice.
+//   reserve        locks bond for a note and fixes the ZEC amount, before the user pays
+//   handlePayment  turns a confirmed Zcash payment into a funded note
+//   housekeeping   answers false claims and frees the bond of unused reservations
+//
+// There is no local order database. The order's status on-chain is the record, so handling the same
+// payment again after a retry, a rescan or a crash can never fund it twice.
 import { createHmac } from "node:crypto";
 import type { Contract } from "ethers";
-import { parseMemo } from "../shared/note.ts";
-import { OrderStatus, revertName } from "../shared/pool.ts";
-import { coversTier } from "../shared/quote.ts";
+import { parseMemo, type Tier } from "../shared/note.ts";
+import { orderOf, OrderStatus, revertName } from "../shared/pool.ts";
+import { coversTier, quoteZatoshis } from "../shared/quote.ts";
 import { serial } from "./serial.ts";
 
 /** One line from orchard-listener. `txid` and `output` together identify the payment. */
@@ -19,47 +23,102 @@ export interface Payment {
 
 export type Outcome =
   | { status: "funded"; orderId: string; txHash: string }
-  | { status: "already-funded" | "slashed"; orderId: string }
-  | { status: "not-an-order" | "underpaid" | "duplicate-commitment"; orderId?: undefined };
+  | { status: "already-funded" | "not-an-order" }
+  | { status: "no-reservation" | "underpaid" | "paid-twice" | "settled-from-bond" }; // needs a person to look at it
 
-export interface OrderDeps {
-  pool: Contract; // connected to the solver's wallet
-  solver: string;
-  txRefKey: string; // keeps Zcash txids off BNB Chain; must stay the same across restarts
-  zecPrice: () => Promise<bigint>; // micro-dollars per ZEC; must throw if unsure
-  onAccepted?: (orderId: string) => void;
+export interface ReservationRequest {
+  commitment: bigint;
+  tier: Tier;
+  claimHash: string;
 }
 
-export function createOrderHandler(deps: OrderDeps) {
-  const { pool, solver, txRefKey, zecPrice, onAccepted } = deps;
-  const inOrder = serial();
+/** A "no" with a reason the user should see. */
+export class Refusal extends Error {}
 
-  async function handleOrchardDeposit(payment: Payment): Promise<Outcome> {
-    const order = parseMemo(payment.memo);
-    if (!order) return { status: "not-an-order" };
+export interface SolverDeps {
+  pool: Contract; // connected to the solver's wallet
+  address: string;
+  txRefKey: string; // keeps Zcash txids off BNB Chain; must stay the same across restarts
+  zecPrice: () => Promise<bigint>; // micro-dollars per ZEC; must throw if unsure
+  seesZcash: (since: number) => boolean; // was the listener up to date at some point after this Unix time?
+}
+
+const PAGE = 100;
+
+export function createSolver(deps: SolverDeps) {
+  const { pool, address, txRefKey, zecPrice, seesZcash } = deps;
+  const inOrder = serial(); // everything below sends from one wallet
+  const owed = new Set<bigint>(); // paid in full, but funding failed so far
+  let firstOpen = 0;
+
+  async function reserve({ commitment, tier, claimHash }: ReservationRequest) {
+    const zatoshis = quoteZatoshis(tier, await zecPrice());
+    return inOrder(async () => {
+      const order = await orderOf(pool, address, commitment);
+      if (order.status === OrderStatus.None) {
+        try {
+          await (await pool.reserveOrder(commitment, tier, zatoshis, claimHash)).wait();
+        } catch (error) {
+          if (revertName(error) !== "InsufficientBond") throw error;
+          throw new Refusal("All of the solver's bond is in use. Try again later. Nothing was paid.");
+        }
+      } else if (order.claimHash !== claimHash) throw new Refusal("This note is already reserved.");
+      return { orderId: order.id };
+    });
+  }
+
+  async function handlePayment(payment: Payment): Promise<Outcome> {
+    const commitment = parseMemo(payment.memo);
+    if (commitment === null) return { status: "not-an-order" };
 
     // A keyed hash: publishing the txid itself would link the two chains.
     const txRef = "0x" + createHmac("sha256", txRefKey).update(`${payment.txid}:${payment.output}`).digest("hex");
-    const orderId: string = await pool.orderIdOf(solver, txRef, order.commitment);
-    const status = Number((await pool.orders(orderId)).status);
-    if (status === OrderStatus.Funded || status === OrderStatus.FundedLate) return { status: "already-funded", orderId };
-    if (status === OrderStatus.Slashed) return { status: "slashed", orderId };
-
-    if (status === OrderStatus.None) {
-      if (!coversTier(payment.zatoshis, order.tier, await zecPrice())) return { status: "underpaid" };
-      try {
-        await (await pool.acceptOrder(txRef, order.commitment, order.tier, order.refundTo)).wait();
-      } catch (error) {
-        if (revertName(error) === "CommitmentReused") return { status: "duplicate-commitment" };
-        throw error;
-      }
-      onAccepted?.(orderId);
+    const order = await orderOf(pool, address, commitment);
+    if (order.status === OrderStatus.None) return { status: "no-reservation" };
+    if (order.status === OrderStatus.BondFunded) return { status: "settled-from-bond" };
+    if (order.status === OrderStatus.Funded) {
+      return { status: (await pool.paymentUsed(address, txRef)) ? "already-funded" : "paid-twice" };
     }
 
-    // Accepted: the bond is at stake now, so fund it whatever the price has done since.
-    const receipt = await (await pool.depositFromSolver(orderId)).wait();
-    return { status: "funded", orderId, txHash: receipt.hash };
+    // An open order keeps its agreed amount, whatever the price does. After that, today's price counts.
+    const open = order.status === OrderStatus.Reserved || order.status === OrderStatus.Claimed;
+    const enough = open ? payment.zatoshis >= order.zatoshis : coversTier(payment.zatoshis, order.tier, await zecPrice());
+    if (!enough) return { status: "underpaid" };
+
+    owed.add(commitment);
+    const receipt = await (await pool.depositFromSolver(order.id, txRef)).wait();
+    owed.delete(commitment);
+    return { status: "funded", orderId: order.id, txHash: receipt.hash };
   }
 
-  return (payment: Payment) => inOrder(() => handleOrchardDeposit(payment));
+  async function housekeeping() {
+    const now = (await pool.runner!.provider!.getBlock("latest"))!.timestamp;
+    const respondWindow = Number(await pool.respondWindow());
+    const isOpen = (status: number) => status === OrderStatus.Reserved || status === OrderStatus.Claimed;
+    for (let index = firstOpen, allClosed = true; ; ) {
+      const page = await pool.getOrders(address, index, PAGE);
+      for (const { status, deadline, commitment } of page) {
+        index++;
+        if (allClosed && !isOpen(Number(status))) firstOpen = index;
+        else allClosed = false;
+        if (Number(status) === OrderStatus.Reserved && now > Number(deadline)) {
+          await (await pool.releaseReservation(await pool.orderIdOf(address, commitment))).wait();
+        }
+        // Deny only when sure: half the time to answer has passed, so the payment had time to confirm,
+        // the listener has been up to date since then, and no payment is waiting to be funded.
+        const halfTime = Number(deadline) - respondWindow / 2;
+        if (Number(status) === OrderStatus.Claimed && now > halfTime && now <= Number(deadline)
+          && seesZcash(halfTime) && !owed.has(commitment)) {
+          await (await pool.denyPayment(await pool.orderIdOf(address, commitment))).wait();
+        }
+      }
+      if (page.length < PAGE) return;
+    }
+  }
+
+  return {
+    reserve,
+    handlePayment: (payment: Payment) => inOrder(() => handlePayment(payment)),
+    housekeeping: () => inOrder(housekeeping),
+  };
 }

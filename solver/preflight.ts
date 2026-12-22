@@ -7,7 +7,7 @@ import { connect } from "node:net";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { computeAddress, Contract, formatEther, Interface, JsonRpcProvider, parseEther, type Provider } from "ethers";
-import { poolAt } from "../shared/pool.ts";
+import { GAS_STIPEND, poolAt } from "../shared/pool.ts";
 import { TIERS } from "../shared/note.ts";
 import { solverConfig } from "./config.ts";
 import { agreePrice } from "./price.ts";
@@ -18,7 +18,7 @@ export const DEFAULT_LIGHTWALLETD = "https://testnet.zec.rocks:443";
 const BNB_FAUCET = "https://www.bnbchain.org/en/testnet-faucet";
 /** What deploying all four contracts costs: measured at 11.0M, plus some margin. */
 export const DEPLOY_GAS = 13_000_000n;
-const ORDER_GAS = 1_200_000n; // acceptOrder and depositFromSolver together
+const ORDER_GAS = 1_200_000n; // reserveOrder and depositFromSolver together
 const WITHDRAW_GAS = 1_600_000n;
 const RESERVE = 10n; // transactions each account should be able to pay for
 const LARGEST_TIER = TIERS[TIERS.length - 1];
@@ -95,11 +95,11 @@ async function checkVerifier(call: (data: string) => Promise<string>) {
   return "accepts our sample proof and rejects it for another tier";
 }
 
-async function checkGas(provider: Provider, address: string, gas: bigint) {
+async function checkGas(provider: Provider, address: string, gas: bigint, extra = 0n) {
   // Wallets reserve the maximum fee up front, which can be several times the current gas price.
   const { gasPrice, maxFeePerGas } = await provider.getFeeData();
   const price = [gasPrice ?? 0n, maxFeePerGas ?? 0n].reduce((a, b) => (a > b ? a : b));
-  const needed = gas * price;
+  const needed = gas * price + extra;
   const balance = await provider.getBalance(address);
   const detail = `${address} has ${formatEther(balance)} BNB, needs ${formatEther(needed)}`;
   if (balance < needed) throw new Error(`${detail}. Faucet: ${BNB_FAUCET}`);
@@ -166,10 +166,13 @@ export async function preflight(env: Env, services: Services = liveServices): Pr
       if (env.RELAYER_ADDRESS && env.RELAYER_ADDRESS !== relayer) {
         throw new Error(`RELAYER_ADDRESS is not the address of RELAYER_PRIVATE_KEY (${relayer})`);
       }
+      if (env.SOLVER_ADDRESS && env.SOLVER_ADDRESS !== solver) {
+        throw new Error(`SOLVER_ADDRESS is not the address of SOLVER_PRIVATE_KEY (${solver})`);
+      }
       return `solver ${solver}, relayer ${relayer}`;
     });
     await run("Solver gas", () => checkGas(provider, solver, ORDER_GAS * RESERVE));
-    await run("Relayer gas", () => checkGas(provider, relayer, WITHDRAW_GAS * RESERVE));
+    await run("Relayer gas", () => checkGas(provider, relayer, WITHDRAW_GAS * RESERVE, GAS_STIPEND * RESERVE));
     if ((await provider.getCode(env.POOL!)) === "0x") {
       add("fail", "Pool", `no contract at ${env.POOL}. Deploy first: npm run testnet:deploy`);
       return checks;

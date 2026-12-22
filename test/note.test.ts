@@ -1,11 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  type Order, createNote, commitmentOf, leafOf, nullifierHashOf, encodeNote, decodeNote, encodeMemo, parseMemo, merklePath, FIELD_SIZE,
+  createNote, claimHashOf, claimSecretOf, commitmentOf, leafOf, nullifierHashOf, encodeNote, decodeNote, encodeMemo, parseMemo, merklePath, FIELD_SIZE, TIERS,
 } from "../shared/note.ts";
+import { keccak256 } from "ethers";
 import { poseidon2 } from "poseidon-lite";
-
-const REFUND = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8";
 
 test("a note survives being saved and loaded", () => {
   const note = createNote(500);
@@ -27,22 +26,31 @@ test("notes are random and their hashes are domain separated", () => {
   assert.notEqual(nullifierHashOf(a, 97n), nullifierHashOf(a, 56n));
 });
 
-test("the memo round-trips and fits in a 512 byte Zcash memo", () => {
-  const order: Order = { tier: 2500, commitment: commitmentOf(createNote(2500)), refundTo: REFUND };
-  const memo = encodeMemo(order);
-  assert.ok(Buffer.byteLength(memo) <= 512);
-  assert.deepEqual(parseMemo(memo), order);
-  assert.deepEqual(parseMemo(memo + "\0".repeat(100)), order, "Zcash pads memos with zero bytes");
+test("the memo carries only the commitment: no address, no amount", () => {
+  const commitment = commitmentOf(createNote(500));
+  const memo = encodeMemo(commitment);
+  assert.equal(memo, `NB2:${commitment.toString(16).padStart(64, "0")}`);
+  assert.equal(parseMemo(memo), commitment);
+  assert.equal(parseMemo(memo + "\0".repeat(100)), commitment, "Zcash pads memos with zero bytes");
 });
 
 test("memos that are not valid orders are ignored", () => {
-  const c = commitmentOf(createNote(100)).toString(16).padStart(64, "0");
   assert.equal(parseMemo("thanks for lunch"), null);
-  assert.equal(parseMemo(`NB1:101:${c}:${REFUND}`), null, "unsupported tier");
-  assert.equal(parseMemo(`NB1:100:${FIELD_SIZE.toString(16)}:${REFUND}`), null, "commitment outside the field");
-  assert.equal(parseMemo(`NB1:100:${"0".repeat(64)}:${REFUND}`), null, "zero commitment");
-  assert.equal(parseMemo(`NB1:100:${c}:0x${"0".repeat(40)}`), null, "zero refund address");
-  assert.equal(parseMemo(`NB1:100:${c}:0x1234`), null, "malformed refund address");
+  assert.equal(parseMemo(`NB2:${FIELD_SIZE.toString(16)}`), null, "commitment outside the field");
+  assert.equal(parseMemo(`NB2:${"0".repeat(64)}`), null, "zero commitment");
+  assert.equal(parseMemo("NB2:1234"), null, "too short");
+});
+
+test("the claim secret comes from the note alone and is different for every note", () => {
+  const note = createNote(100);
+  assert.equal(claimSecretOf(decodeNote(encodeNote(note))), claimSecretOf(note));
+  assert.notEqual(claimSecretOf(createNote(100)), claimSecretOf(note));
+  assert.equal(claimHashOf(note), keccak256(claimSecretOf(note)));
+});
+
+test("there are only two amounts, so the crowd is not split further", () => {
+  assert.deepEqual([...TIERS], [100, 500]);
+  assert.throws(() => decodeNote(encodeNote({ ...createNote(100), tier: 2500 as never })), /not a valid/);
 });
 
 test("every leaf's path hashes up to the same root", () => {

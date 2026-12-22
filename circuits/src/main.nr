@@ -33,7 +33,7 @@ fn main(
         hash_3([DOMAIN_NULLIFIER, nullifier, chain_id]) == nullifier_hash,
         "wrong nullifier hash",
     );
-    // payout_hash commits to (chain, pool, recipient, relayer, fee); the contract recomputes it.
+    // payout_hash commits to (chain, pool, recipient, relayer, fee, gas stipend); the contract recomputes it.
     // As a public input it is bound by the proof transcript. The assert keeps it in the
     // constraint system and rules out the "no payout" value.
     assert(payout_hash != 0, "payout hash is zero");

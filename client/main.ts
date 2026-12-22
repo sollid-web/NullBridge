@@ -1,5 +1,5 @@
 // Starts the user's local client from environment variables. See README.md for the list.
-import { isAddress } from "ethers";
+import { getAddress, isAddress } from "ethers";
 import { solverConfig } from "../solver/config.ts";
 import { createClientServer } from "./server.ts";
 
@@ -24,6 +24,7 @@ createClientServer({
     rpcUrl: required("RPC_URL"),
     explorerUrl: env.EXPLORER_URL ?? EXPLORERS[chainId],
     pool,
+    solver: getAddress(required("SOLVER_ADDRESS")),
     relayer,
     relayerFeeBps: 100,
     zcashAddress: required("SOLVER_ZCASH_ADDRESS"),

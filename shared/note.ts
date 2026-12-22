@@ -1,11 +1,12 @@
 // Notes, memos and the Merkle tree. Runs in the browser, the solver and the tests.
 // Every hash here must match circuits/src/main.nr and contracts/src/ZecShieldedPool.sol.
 import { poseidon2, poseidon3 } from "poseidon-lite";
-import { AbiCoder, getAddress, isAddress, keccak256, toUtf8Bytes, ZeroAddress } from "ethers";
+import { AbiCoder, keccak256, toUtf8Bytes } from "ethers";
 
 export const FIELD_SIZE = 21888242871839275222246405745257275088548364400416034343698204186575808495617n;
 export const TREE_DEPTH = 20;
-export const TIERS = [100, 500, 2500] as const;
+/** Only two amounts, on purpose: every extra tier splits the crowd a withdrawal hides in. */
+export const TIERS = [100, 500] as const;
 export type Tier = (typeof TIERS)[number];
 
 const DOMAIN_COMMITMENT = 0x4e42434f4d4d4954n; // "NBCOMMIT"
@@ -17,13 +18,6 @@ export interface Note {
   tier: Tier;
   nullifier: bigint;
   secret: bigint;
-}
-
-/** What the Zcash memo tells the solver. `refundTo` is owed the bond if the solver fails. */
-export interface Order {
-  tier: Tier;
-  commitment: bigint;
-  refundTo: string;
 }
 
 const hex64 = (value: bigint) => value.toString(16).padStart(64, "0");
@@ -58,16 +52,22 @@ export function decodeNote(text: string): Note {
   return { tier, nullifier: BigInt("0x" + m[3]), secret: BigInt("0x" + m[4]) };
 }
 
-export const encodeMemo = (o: Order) => `NB1:${o.tier}:${hex64(o.commitment)}:${o.refundTo}`;
+/** The Zcash memo holds the commitment and nothing else. The amount is agreed on-chain beforehand. */
+export const encodeMemo = (commitment: bigint) => `NB2:${hex64(commitment)}`;
 
-export function parseMemo(memo: string): Order | null {
-  const m = /^NB1:(\d+):([0-9a-f]{64}):(0x[0-9a-fA-F]{40})$/.exec(memo.replace(/\0+$/, "").trim());
-  const tier = m && toTier(m[1]);
-  if (!m || !tier || !isAddress(m[3]) || m[3] === ZeroAddress) return null;
-  const commitment = BigInt("0x" + m[2]);
-  if (commitment === 0n || commitment >= FIELD_SIZE) return null;
-  return { tier, commitment, refundTo: getAddress(m[3]) };
+export function parseMemo(memo: string): bigint | null {
+  const m = /^NB2:([0-9a-f]{64})$/.exec(memo.replace(/\0+$/, "").trim());
+  const commitment = m ? BigInt("0x" + m[1]) : 0n;
+  return commitment === 0n || commitment >= FIELD_SIZE ? null : commitment;
 }
+
+/**
+ * Proves to the pool that "I paid" comes from the note's owner. Revealing it says nothing about the
+ * note's own secrets, so the later withdrawal stays unlinkable.
+ */
+export const claimSecretOf = (note: Note) =>
+  keccak256(AbiCoder.defaultAbiCoder().encode(["string", "uint256", "uint256"], ["NBCLAIM", note.nullifier, note.secret]));
+export const claimHashOf = (note: Note) => keccak256(claimSecretOf(note));
 
 /** Rebuilds the pool's tree from all leaves in insertion order and returns one leaf's path. */
 export function merklePath(leaves: bigint[], index: number): { root: bigint; siblings: bigint[] } {
@@ -87,8 +87,11 @@ export function merklePath(leaves: bigint[], index: number): { root: bigint; sib
 }
 
 /** Must equal ZecShieldedPool.payoutHash. */
-export function payoutHashOf(chainId: bigint, pool: string, recipient: string, relayer: string, fee: bigint): bigint {
+export function payoutHashOf(
+  chainId: bigint, pool: string, recipient: string, relayer: string, fee: bigint, gasStipend: bigint,
+): bigint {
   const encoded = AbiCoder.defaultAbiCoder().encode(
-    ["uint256", "address", "address", "address", "uint256"], [chainId, pool, recipient, relayer, fee]);
+    ["uint256", "address", "address", "address", "uint256", "uint256"],
+    [chainId, pool, recipient, relayer, fee, gasStipend]);
   return BigInt(keccak256(encoded)) % FIELD_SIZE;
 }
