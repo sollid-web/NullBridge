@@ -84,6 +84,15 @@ contract ZecShieldedPoolTest is Test {
         assertEq(pool.deposits(500), 1);
     }
 
+    function test_leavesCanBeReadInPagesWithoutEventLogs() public {
+        for (uint256 i = 1; i <= 3; i++) _fundedNote(i, 100);
+        uint256[] memory page = pool.getLeaves(1, 10);
+        assertEq(page.length, 2);
+        assertEq(page[0], PoseidonT3.hash([uint256(2), uint256(100)]));
+        assertEq(page[1], PoseidonT3.hash([uint256(3), uint256(100)]));
+        assertEq(pool.getLeaves(3, 10).length, 0);
+    }
+
     function test_rejectsWrongTier() public {
         uint256[4] memory bad = [uint256(0), 101, 2501, 100e18];
         for (uint256 i = 0; i < bad.length; i++) {

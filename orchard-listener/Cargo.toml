@@ -1,0 +1,23 @@
+[package]
+name = "orchard-listener"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Finds payments to the solver's Zcash address and prints them as JSON lines"
+
+[dependencies]
+orchard = "0.17"
+zcash_client_backend = { version = "0.26", default-features = false, features = ["orchard", "lightwalletd-tonic-transport"] }
+zcash_keys = { version = "0.18", default-features = false, features = ["std", "orchard"] }
+zcash_note_encryption = "0.5"
+zcash_primitives = { version = "0.32", default-features = false }
+zcash_protocol = { version = "0.12", default-features = false }
+hyper-util = { version = "0.1", features = ["client-legacy", "client-proxy", "tokio"] }
+rand = { version = "0.10", default-features = false, features = ["sys_rng"] }
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "rt", "time"] }
+tonic = { version = "0.14", features = ["tls-native-roots", "tls-ring", "transport"] }
+zip32 = "0.3"
+
+[profile.release]
+debug = false

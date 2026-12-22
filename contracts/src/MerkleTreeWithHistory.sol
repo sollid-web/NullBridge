@@ -19,6 +19,7 @@ contract MerkleTreeWithHistory {
     uint256[ROOT_HISTORY_SIZE] internal roots;
     uint32 internal currentRootIndex;
     uint32 public nextIndex;
+    uint256[] internal leaves;
 
     error TreeFull();
 
@@ -49,6 +50,18 @@ contract MerkleTreeWithHistory {
         currentRootIndex = (currentRootIndex + 1) % ROOT_HISTORY_SIZE;
         roots[currentRootIndex] = node;
         nextIndex = index + 1;
+        leaves.push(leaf);
+    }
+
+    /// Lets wallets rebuild the tree with plain calls; public BNB nodes restrict eth_getLogs.
+    /// Wallets fetch every leaf, so the request says nothing about which one is theirs.
+    function getLeaves(uint256 from, uint256 count) external view returns (uint256[] memory page) {
+        uint256 total = leaves.length;
+        if (from >= total) return page;
+        page = new uint256[](count < total - from ? count : total - from);
+        for (uint256 i = 0; i < page.length; i++) {
+            page[i] = leaves[from + i];
+        }
     }
 
     function getLastRoot() public view returns (uint256) {
