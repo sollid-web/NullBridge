@@ -60,7 +60,7 @@ test("falls back at the timeout when the proxy accepts but never answers", async
 test("never sends directly when the user has not allowed it", async () => {
   await assert.rejects(
     submitWithdrawal({ ...base(), socksUrl: "socks5h://127.0.0.1:1", allowDirect: false }, payload),
-    /private route is unavailable/i);
+    /private route is not working.*Nothing was sent directly/);
   assert.deepEqual(received, []);
 });
 

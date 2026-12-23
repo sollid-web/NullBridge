@@ -109,7 +109,7 @@ function startSimulator(port: number) {
 }
 
 const relayerPort = Number(process.env.RELAYER_PORT ?? 8787);
-createRelayer({ pool: poolAt(required("POOL"), relayerWallet), address: relayerWallet.address, minFeeBps: 100n, reserve: orders.reserve })
+createRelayer({ pool: poolAt(required("POOL"), relayerWallet), address: relayerWallet.address, minFeeBps: 100n, reserve: orders.reserve, log })
   .listen(relayerPort, () => log(`relayer ${relayerWallet.address} listening on port ${relayerPort}`));
 if (demo && process.env.SIMULATOR_PORT) startSimulator(Number(process.env.SIMULATOR_PORT));
 log(`ready: solver ${solver.address}, pool ${pool.target}, chain ${chainId}${demo ? ", DEMO MODE" : ""}`);

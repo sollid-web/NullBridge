@@ -5,6 +5,7 @@ contracts/broadcast/
 circuits/target/
 orchard-listener/target/
 web/dist/
+web/public/crs/
 .demo/
 .env
 *.log

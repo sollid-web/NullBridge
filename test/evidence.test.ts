@@ -1,0 +1,36 @@
+import { after, before, test } from "node:test";
+import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
+import { claimHashOf, commitmentOf, createNote } from "../shared/note.ts";
+import { evidence } from "../scripts/evidence.ts";
+import { paymentRef } from "../solver/orders.ts";
+import { startChain } from "./chain.ts";
+
+let chain: Awaited<ReturnType<typeof startChain>>;
+before(async () => { chain = await startChain(); });
+after(() => chain.stop());
+
+async function fundedRun(txid: string) {
+  const note = createNote(100);
+  const reserve = await (await chain.pool.reserveOrder(commitmentOf(note), 100, 1n, claimHashOf(note))).wait();
+  const id = await chain.pool.orderIdOf(chain.solver.address, commitmentOf(note));
+  const deposit = await (await chain.pool.depositFromSolver(id, paymentRef(chain.solver.privateKey, { txid, output: "ironwood:1" }))).wait();
+  return { reserve: reserve.hash as string, deposit: deposit.hash as string };
+}
+const check = (log: string) => evidence(chain.provider, chain.poolAddress, chain.solver.privateKey, log);
+
+test("finds the run in a solver log and proves which Zcash payment the deposit answered", async () => {
+  const txid = randomBytes(32).toString("hex");
+  const { reserve, deposit } = await fundedRun(txid);
+  const { rows, missing } = await check(`[solver] reserved ${reserve}\n[solver] zcash ${txid} funded ${deposit}\n`);
+  assert.deepEqual(rows.map((r) => [r.step, r.hash]), [["Reservation", reserve], ["Zcash payment", txid], ["Deposit", deposit]]);
+  assert.deepEqual(missing, ["Withdrawal"]);
+});
+
+test("never vouches for a Zcash payment that does not match, or for hashes from elsewhere", async () => {
+  const { reserve, deposit } = await fundedRun(randomBytes(32).toString("hex"));
+  const wrong = await check(`${reserve} ${deposit} ${randomBytes(32).toString("hex")}`);
+  assert.deepEqual(wrong.missing, ["Zcash payment", "Withdrawal"]);
+  const foreign = (await chain.provider.getBlock(1))!.transactions[0];
+  assert.deepEqual((await check(`${foreign} 0x${"ab".repeat(32)}`)).rows, []);
+});

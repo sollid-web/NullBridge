@@ -51,9 +51,10 @@ export function createRelayer(options: {
   pool: Contract; // connected to the relayer's own wallet
   address: string;
   minFeeBps: bigint;
-  reserve: (request: ReservationRequest) => Promise<object>;
+  reserve: (request: ReservationRequest) => Promise<{ txHash?: string }>;
+  log?: (message: string) => void;
 }) {
-  const { pool, address, minFeeBps, reserve } = options;
+  const { pool, address, minFeeBps, reserve, log = () => {} } = options;
   const inOrder = serial();
   const sent = new Map<string, Promise<string>>(); // one entry per exact payout, so retries are harmless
 
@@ -67,6 +68,7 @@ export function createRelayer(options: {
       throw new Refusal(MESSAGES[revertName(error) ?? ""] ?? "The proof is not valid for this payout.");
     }
     const receipt = await (await pool.withdraw(...args)).wait();
+    log(`withdrawn ${receipt.hash}`);
     return receipt.hash;
   }
 
@@ -74,7 +76,11 @@ export function createRelayer(options: {
     const answer = (status: number, body: object) =>
       res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
     try {
-      if (req.method === "POST" && req.url === "/reserve") return answer(200, await reserve(await readBody(req, parseReservation)));
+      if (req.method === "POST" && req.url === "/reserve") {
+        const reservation = await reserve(await readBody(req, parseReservation));
+        if (reservation.txHash) log(`reserved ${reservation.txHash}`);
+        return answer(200, reservation);
+      }
       if (req.method !== "POST" || req.url !== "/withdraw") return answer(404, { error: "Not found." });
       const job = await readBody(req, parseWithdrawal);
       if (job.relayer !== address) throw new Refusal("This withdrawal names a different relayer.");

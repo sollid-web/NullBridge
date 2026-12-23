@@ -1,6 +1,9 @@
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
-import { JsonRpcProvider, NonceManager, Wallet } from "ethers";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { JsonRpcProvider, NonceManager, parseEther, Wallet } from "ethers";
+import { startSocksProxy } from "../scripts/socks-proxy.ts";
 import { deployBridge } from "../scripts/deploy.ts";
 import { DEPLOY_GAS, deployDryRun, preflight, type Check } from "../solver/preflight.ts";
 import { startChain } from "./chain.ts";
@@ -78,6 +81,33 @@ test("Zcash mainnet, a dead Zcash server and missing prices fail", async () => {
 test("a dead SOCKS5 proxy is a warning, because withdrawals still work directly", async () => {
   const check = (await run()).find((c) => c.name === "Private route")!;
   assert.equal(check.level, "warn");
+});
+
+test("in strict mode a dead proxy, or a relayer that Nym cannot reach, is a failure", async () => {
+  assert.match(failures(await run({ REQUIRE_MIXNET: "true" })), /Private route: .*ECONNREFUSED/);
+  const proxy = await startSocksProxy(0);
+  const strict = { REQUIRE_MIXNET: "true", SOCKS_URL: proxy.url };
+  assert.match(failures(await run(strict)), /Private route: .*cannot reach a relayer at http:\/\/127/);
+  const checks = await run({ ...strict, RELAYER_URL: "http://203.0.113.5:8787" });
+  assert.equal(failures(checks), "");
+  assert.match(checks.find((c) => c.name === "Private route")!.detail, /BNB Chain answered through it/);
+  proxy.close();
+});
+
+test("one funded account is enough: deploying also funds the solver and relayer and mints test USDT", async () => {
+  const [deployer, solver, relayer] = [await chain.account(), Wallet.createRandom(), Wallet.createRandom()];
+  const env = { RPC_URL: chain.rpcUrl, PRIVATE_KEY: deployer.privateKey, SOLVER_PRIVATE_KEY: solver.privateKey, RELAYER_PRIVATE_KEY: relayer.privateKey };
+  const setBalance = (wei: bigint) => chain.provider.send("anvil_setBalance", [deployer.address, "0x" + wei.toString(16)]);
+  await setBalance(parseEther("0.06"));
+  assert.match(failures(await deployDryRun(env)), /Deployer gas/, "the check includes what it passes on");
+  await setBalance(parseEther("1"));
+  assert.equal(failures(await deployDryRun(env)), "");
+  const { stdout } = await promisify(execFile)(process.execPath, ["scripts/deploy.ts"], { env: { ...process.env, ...env } });
+  const { pool, usdt, poolTx } = JSON.parse(stdout);
+  assert.equal((await chain.provider.getTransactionReceipt(poolTx))!.contractAddress, pool);
+  for (const { address } of [solver, relayer]) assert.equal(await chain.provider.getBalance(address), parseEther("0.03"));
+  const checks = await run({ ...env, POOL: pool, RELAYER_ADDRESS: undefined });
+  assert.equal(failures(checks), "", `solver holds enough of ${usdt}`);
 });
 
 test("a pool whose verifier is not built from our circuit fails", async () => {

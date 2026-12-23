@@ -26,6 +26,13 @@ npm run demo       # then open http://localhost:4173
    and 0.0005 BNB for gas, so it can spend the money without help from a wallet linked to you.
 5. **Try the same note again.** The pool refuses it.
 
+**See it fail closed (20 seconds).** Strict mode sends everything through the privacy network or not at all. Start it
+with a dead proxy and press "Create payment": the app stops, says why, and the solver never hears from you.
+
+```sh
+SOCKS_URL=socks5h://127.0.0.1:1 npm run demo -- --strict-nym
+```
+
 ## Custody or linkability: what we chose
 
 [ZeroLine](https://github.com/phucpm89/zeroline-bnb) solves the same problem with an atomic swap. As we read its code
@@ -52,7 +59,9 @@ If losing the money to a dishonest solver worries you more than being traced, ch
 | Double withdrawals, changed recipients, wrong tiers and wrong chains are refused | `npm run test:contracts` |
 | If a solver goes silent, its bond funds the user's note inside the pool. Double claims and replays are refused | `node --test test/recover.test.ts` |
 | The new wallet makes its first transfer with the BNB it received | `npm run test:e2e` |
-| If the SOCKS5 proxy is down, the withdrawal goes directly and says so | `SOCKS_URL=socks5h://127.0.0.1:1 npm run test:e2e` |
+| Strict mode, proxy down: the app stops, the solver gets no reservation, and nothing is contacted directly | `REQUIRE_MIXNET=true SOCKS_URL=socks5h://127.0.0.1:1 npm run test:e2e` |
+| Strict mode, proxy up: the whole flow works and the browser itself blocks direct connections | `REQUIRE_MIXNET=true npm run test:e2e` |
+| Default mode, proxy down: the withdrawal goes directly and says so | `SOCKS_URL=socks5h://127.0.0.1:1 npm run test:e2e` |
 | The listener reads live Zcash testnet blocks, including Ironwood outputs | `cd orchard-listener && cargo test --release -- --ignored` |
 | The verifier contract is built from `circuits/src/main.nr`, byte for byte | `npm run verify:circuit` |
 
@@ -81,6 +90,12 @@ Zcash note to the solver's address and decrypts it again, but never broadcasts i
 
 Reservations and withdrawals go through SOCKS5 (Nym or Tor), so the solver and relayer don't see your IP address.
 
+| | Default | Strict: `--strict-nym` or `REQUIRE_MIXNET=true` |
+| --- | --- | --- |
+| Reservation, withdrawal | Proxy. If it fails: directly, and the app says so | Proxy only |
+| Reading BNB Chain, price checks | Directly | Proxy only |
+| Proxy down | Continues | Stops: "Strict mode stopped here: nothing was sent directly" |
+
 **If the solver goes silent:** you tell the pool "I paid". The solver has one hour to pay or to deny it. If it does
 neither, its bond funds your note in the pool. You then withdraw like anyone else. No address of yours is recorded.
 
@@ -107,21 +122,24 @@ Public inputs, in order: `root, nullifier_hash, payout_hash, exit_tier, chain_id
 - **Privacy depends on the crowd and on timing.** Withdrawing seconds after a deposit is easy to guess. The app shows
   the size of the crowd. The solver knows which deposit came from which Zcash payment, but not who withdrew it.
   Two amounts only, because every extra one splits the crowd.
-- **If SOCKS5 fails, the app sends directly by default** and tells you so. Untick the box to forbid that.
+- **By default the app sends directly if SOCKS5 fails**, and tells you so. Strict mode forbids it for every connection the
+  app makes. It cannot tell whether the program behind `SOCKS_URL` really is Nym, and your Zcash wallet makes its own
+  connections.
 - **Not audited.** Neither this code nor the generated verifier. Test money only.
 
 ## Run it on BNB testnet
 
+The full run, with faucets, amounts and a checklist: **[docs/TESTNET.md](docs/TESTNET.md)**. In short:
+
 ```sh
 npm run build
-orchard-listener/target/release/orchard-listener keygen   # the solver's Zcash address, viewing key and seed
-cp .env.testnet.example .env.testnet                      # fill in the blanks; every setting is explained there
-
+npm run testnet:init           # new throwaway keys in .env.testnet. Send 0.1 tBNB to the address it prints
 npm run testnet:deploy:check   # sends nothing
-npm run testnet:deploy         # prints the pool and test USDT addresses; put the pool in .env.testnet
+npm run testnet:deploy         # put the pool address it prints in .env.testnet
 npm run testnet:check          # sends nothing
-npm run testnet:solver         # solver and relayer
-npm run testnet:client         # the app, in a second terminal
+npm run testnet:solver 2>&1 | tee solver.log   # solver and relayer
+npm run testnet:client                         # the app, in a second terminal
+npm run testnet:evidence -- solver.log         # checks the transactions and prints a table of public links
 ```
 
 Both checks list every problem at once and exit with an error if you are not ready: missing settings, a dead RPC, the
@@ -131,7 +149,7 @@ Keep the solver key: it also derives payment references. For real use set `DEMO_
 that means 10 Zcash confirmations and a live price. Demo mode is refused on BNB Chain mainnet.
 
 Optional settings: `ZCASH_FROM_HEIGHT` (first block to scan, default the newest), `RELAYER_PORT`, `SOLVER_CURSOR`,
-`SUBMIT_TIMEOUT_MS`, `EXPLORER_URL`, `CLIENT_PORT`.
+`SUBMIT_TIMEOUT_MS`, `REQUIRE_MIXNET`, `EXPLORER_URL`, `CLIENT_PORT`.
 
 If you paid and the solver went silent, run this once to claim, and again after the time it prints:
 `RPC_URL=… POOL=0x… SOLVER=0x… PRIVATE_KEY=0x… npm run recover -- <note>`

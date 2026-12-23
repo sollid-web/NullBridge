@@ -1,5 +1,7 @@
 // Drives the full demo in a real browser: npm run test:e2e
-// Set SOCKS_URL=socks5h://127.0.0.1:1 to exercise the direct fallback.
+// SOCKS_URL=socks5h://127.0.0.1:1       the proxy is dead: the app falls back and says so
+// REQUIRE_MIXNET=true                   strict mode: the whole flow, with every connection through the proxy
+// both                                  strict mode with a dead proxy: the app stops and nobody is contacted
 import { spawn } from "node:child_process";
 import assert from "node:assert/strict";
 import { readFileSync, mkdirSync } from "node:fs";
@@ -8,11 +10,14 @@ import { join } from "node:path";
 import { Contract, JsonRpcProvider, parseEther, Wallet } from "ethers";
 
 import { createNote, encodeNote } from "../shared/note.ts";
+import { poolAt } from "../shared/pool.ts";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
 const ROOT = join(import.meta.dirname, "..");
 const SHOTS = process.env.SHOTS ?? join(ROOT, ".demo/screenshots");
-const expectFallback = Boolean(process.env.SOCKS_URL);
+const proxyDead = Boolean(process.env.SOCKS_URL);
+const strict = process.env.REQUIRE_MIXNET === "true";
+const expectFallback = proxyDead && !strict;
 mkdirSync(SHOTS, { recursive: true });
 
 const demo = spawn(process.execPath, [join(ROOT, "scripts/demo.ts")], { stdio: ["ignore", "pipe", "inherit"] });
@@ -26,9 +31,23 @@ await new Promise<void>((resolve, reject) => {
 });
 process.once("SIGTERM", () => { demo.kill(); process.exit(1); });
 const browser = await chromium.launch();
+async function stop(): Promise<never> {
+  await browser.close();
+  demo.removeAllListeners("exit");
+  demo.kill();
+  process.exit(0);
+}
+/** The test's own direct look at the chain. The app never uses it. */
+async function onChainPool() {
+  const { pool, solver } = await (await fetch("http://localhost:4173/api/config")).json();
+  const provider = new JsonRpcProvider("http://127.0.0.1:8545", undefined, { cacheTimeout: -1, pollingInterval: 50 });
+  return { contract: poolAt(pool, provider), solver, provider };
+}
 try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
   page.setDefaultTimeout(8_000);
+  const contacted = new Set<string>();
+  page.context().on("request", (r: { url(): string }) => /^https?:/.test(r.url()) && contacted.add(new URL(r.url()).host));
   const problems: string[] = [];
   page.on("pageerror", (e: Error) => problems.push(e.message));
   page.on("console", (m: { type(): string; text(): string }) => m.type() === "error" && problems.push(m.text()));
@@ -37,6 +56,24 @@ try {
   const started = performance.now();
 
   await page.goto("http://localhost:4173");
+  if (strict && proxyDead) {
+    const pool = await onChainPool();
+    const orders = (await pool.contract.getOrders(pool.solver, 0, 100)).length;
+    await page.getByText("Nothing is sent directly. Retrying…").waitFor();
+    await page.getByRole("button", { name: "Create payment" }).click();
+    await page.getByText("Strict mode: your SOCKS5 proxy only.").waitFor();
+    assert.equal(await page.locator("#direct").count(), 0, "strict mode offers no fallback");
+    await page.getByRole("button", { name: /^Download note/ }).click();
+    await page.getByText(/Strict mode stopped here: nothing was sent directly\. You have not paid anything\./).waitFor();
+    await shot("strict-stopped");
+    step(`strict mode with a dead proxy stops: "${await page.locator(".status").innerText()}"`);
+    assert.equal((await pool.contract.getOrders(pool.solver, 0, 100)).length, orders);
+    step("the solver received no reservation");
+    assert.deepEqual([...contacted], ["localhost:4173"]);
+    step("the browser contacted only the local app");
+    pool.provider.destroy();
+    await stop();
+  }
   await page.getByText("23", { exact: true }).waitFor();
   await shot("1-choose");
   await page.getByText("USDT", { exact: true }).nth(1).click();
@@ -44,6 +81,7 @@ try {
   step("gauge follows the selected amount: 23 deposits at 100, 12 at 500");
 
   await page.getByRole("button", { name: "Create payment" }).click();
+  await page.getByText("the solver has to lock 550 USDT for you").waitFor();
   await shot("2-note");
   const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Download note and reserve 500 USDT" }).click()]);
   const note = readFileSync(await download.path(), "utf8").trim();
@@ -60,6 +98,14 @@ try {
   await page.reload();
   await page.getByText(/^\d+\.\d{4} ZEC$/).waitFor();
   step("a page reload keeps the payment");
+  const chain = strict ? "**/api/rpc" : "http://127.0.0.1:8545/**";
+  await page.route(chain, (r: { abort(): void }) => r.abort());
+  await page.reload();
+  await page.getByText("Can't check your note right now").waitFor();
+  await page.unroute(chain);
+  await page.locator("#memo").waitFor();
+  problems.splice(0, problems.length, ...problems.filter((p) => !p.includes("ERR_FAILED"))); // the outage we caused
+  step("a reload while BNB Chain is unreachable says so, and the payment comes back by itself");
 
   await page.getByRole("button", { name: /Simulate/ }).click();
   await page.getByText("Your 500 USDT is in the pool").waitFor({ timeout: 20_000 });
@@ -136,6 +182,14 @@ try {
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "page overflows at 375 px");
   await shot("6-mobile");
   step("no sideways scrolling at 375 px");
+  if (strict) {
+    const blocked = await page.evaluate(() => fetch("http://127.0.0.1:8545", { method: "POST", body: "{}" }).then(() => "sent", () => "blocked"));
+    assert.equal(blocked, "blocked");
+    problems.splice(0, problems.length, ...problems.filter((p) => !/Content Security Policy|violates/.test(p)));
+    step("strict mode: the browser itself refuses a direct connection to BNB Chain");
+  }
+  assert.deepEqual([...contacted].sort(), strict ? ["localhost:4173"] : ["127.0.0.1:8545", "localhost:4173"]);
+  step(`the browser contacted only: ${[...contacted].join(", ")}`);
   assert.deepEqual(problems.filter((p) => !p.includes("400 (Bad Request)")), []);
   step("no browser errors");
 } finally {

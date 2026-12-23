@@ -20,7 +20,7 @@ export function createInbox(deps: {
     try {
       const outcome = await handle(p);
       unresolved.delete(key);
-      log(`${key.slice(0, 12)}… ${outcome.status}`);
+      log(`zcash ${p.txid} ${outcome.status}${outcome.status === "funded" ? ` ${outcome.txHash}` : ""}`);
     } catch (error) {
       unresolved.set(key, p);
       log(`${key.slice(0, 12)}… failed, will retry: ${(error as Error).message}`);

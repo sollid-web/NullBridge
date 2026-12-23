@@ -1,6 +1,7 @@
 // One command, whole bridge, on this machine: npm run demo
 // A local BNB-style chain, the real contracts, the real solver, relayer and client, and test money.
 // Ctrl-C stops everything.
+// npm run demo -- --strict-nym forbids every connection outside the SOCKS5 proxy.
 // FORK_URL=<BNB testnet RPC> runs the same thing on a private copy of the live chain 97.
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
@@ -89,7 +90,7 @@ start("solver/main.ts", [], {
   RPC_URL, POOL: poolAddress, SOLVER_PRIVATE_KEY: solver.privateKey, RELAYER_PRIVATE_KEY: relayer.privateKey,
   SOLVER_UIVK: zcash.uivk, SOLVER_CURSOR: join(STATE, "cursor"),
 });
-start("client/main.ts", [], {
+start("client/main.ts", process.argv.slice(2), {
   RPC_URL, POOL: poolAddress, CHAIN_ID: String(chainId), DEMO_MODE: "1", SOLVER_ADDRESS: solver.address, RELAYER_ADDRESS: relayer.address, RELAYER_URL: "http://127.0.0.1:8787",
   SOLVER_ZCASH_ADDRESS: zcash.address, SIMULATOR_URL: "http://127.0.0.1:8788", SOCKS_URL: socksUrl,
   ROUTE_NAME: process.env.ROUTE_NAME ?? (process.env.SOCKS_URL ? "your SOCKS5 proxy" : "the local test proxy"),

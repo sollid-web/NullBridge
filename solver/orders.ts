@@ -45,19 +45,24 @@ export interface SolverDeps {
 
 const PAGE = 100;
 
+/** A keyed hash: publishing the txid itself would link the two chains. */
+export const paymentRef = (key: string, { txid, output }: Pick<Payment, "txid" | "output">) =>
+  "0x" + createHmac("sha256", key).update(`${txid}:${output}`).digest("hex");
+
 export function createSolver(deps: SolverDeps) {
   const { pool, address, txRefKey, zecPrice, seesZcash } = deps;
   const inOrder = serial(); // everything below sends from one wallet
   const owed = new Set<bigint>(); // paid in full, but funding failed so far
   let firstOpen = 0;
 
-  async function reserve({ commitment, tier, claimHash }: ReservationRequest) {
+  async function reserve({ commitment, tier, claimHash }: ReservationRequest): Promise<{ orderId: string; txHash?: string }> {
     const zatoshis = quoteZatoshis(tier, await zecPrice());
     return inOrder(async () => {
       const order = await orderOf(pool, address, commitment);
       if (order.status === OrderStatus.None) {
         try {
-          await (await pool.reserveOrder(commitment, tier, zatoshis, claimHash)).wait();
+          const receipt = await (await pool.reserveOrder(commitment, tier, zatoshis, claimHash)).wait();
+          return { orderId: order.id, txHash: receipt.hash as string };
         } catch (error) {
           if (revertName(error) !== "InsufficientBond") throw error;
           throw new Refusal("All of the solver's bond is in use. Try again later. Nothing was paid.");
@@ -71,8 +76,7 @@ export function createSolver(deps: SolverDeps) {
     const commitment = parseMemo(payment.memo);
     if (commitment === null) return { status: "not-an-order" };
 
-    // A keyed hash: publishing the txid itself would link the two chains.
-    const txRef = "0x" + createHmac("sha256", txRefKey).update(`${payment.txid}:${payment.output}`).digest("hex");
+    const txRef = paymentRef(txRefKey, payment);
     const order = await orderOf(pool, address, commitment);
     if (order.status === OrderStatus.None) return { status: "no-reservation" };
     if (order.status === OrderStatus.BondFunded) return { status: "settled-from-bond" };

@@ -20,7 +20,8 @@ async function api<T>(path: string, body?: object): Promise<T> {
 }
 
 const config = await api<ClientConfig>("config");
-const provider = new JsonRpcProvider(config.rpcUrl, config.chainId, { staticNetwork: true });
+const rpcUrl = new URL(config.rpcUrl, location.href).href; // strict mode: this app, which uses the proxy
+const provider = new JsonRpcProvider(rpcUrl, config.chainId, { staticNetwork: true });
 const pool = poolAt(config.pool, provider);
 const relayerFee = (tier: number) => (BigInt(tier) * 10n ** 18n * BigInt(config.relayerFeeBps)) / 10_000n;
 const stipend = formatEther(GAS_STIPEND);
@@ -39,6 +40,7 @@ const save = (saved: Saved) => localStorage.setItem(STORAGE_KEY, JSON.stringify(
 let selectedTier: Tier = 100;
 let allowDirect = true;
 let leaves: bigint[] = [];
+let online = false; // whether the pool has been read at least once
 let onPoolUpdate = () => {};
 
 // ------------------------------------------------------------------ small DOM helpers
@@ -70,9 +72,10 @@ function copyButton(button: HTMLButtonElement, text: string) {
   };
 }
 
-const directChoice = (who: string) => `<label class="check"><input type="checkbox" id="direct" ${allowDirect ? "checked" : ""}>
+const directChoice = (who: string) => config.requireMixnet ? `<p class="strict">Strict mode: ${config.routeName} only.
+  If it doesn't answer, this stops and nothing is sent.</p>` : `<label class="check"><input type="checkbox" id="direct" ${allowDirect ? "checked" : ""}>
   <span>If ${config.routeName} doesn't answer, connect directly. ${who} would then see your IP address.</span></label>`;
-const readDirectChoice = () => (allowDirect = $<HTMLInputElement>("#direct").checked);
+const readDirectChoice = () => (allowDirect = !config.requireMixnet && $<HTMLInputElement>("#direct").checked);
 
 const routeText = ({ route, fallbackReason }: Route, who: string) => route === "socks5"
   ? `Sent through ${config.routeName}`
@@ -86,10 +89,11 @@ async function refreshCrowd() {
     const [k, all] = await Promise.all([pool.deposits(tier).then(Number), fetchLeaves(pool)]);
     if (tier !== selectedTier) return;
     leaves = all;
+    online = true;
     drawCrowd(tier, k);
     onPoolUpdate();
   } catch {
-    document.querySelector("#gauge")!.textContent = "Can't reach BNB Chain. Retrying…";
+    document.querySelector("#gauge")!.textContent = `Can't reach BNB Chain${config.requireMixnet ? ` through ${config.routeName}. Nothing is sent directly` : ""}. Retrying…`;
   }
 }
 
@@ -160,7 +164,7 @@ function showNote(note: Note) {
     ${directChoice("The solver")}
     <div class="row"><button class="primary" id="download">Download note and reserve ${note.tier} USDT</button></div>
     <p class="status" role="status"></p>
-    <p class="hint">Before you pay, the solver has to lock ${note.tier * 1.1} USDT for you on BNB Chain.</p>`);
+    <p class="hint">Before you pay, the solver has to lock ${(note.tier * 11) / 10} USDT for you on BNB Chain.</p>`);
   $<HTMLTextAreaElement>("#note").value = text;
   const button = $<HTMLButtonElement>("#download");
   button.onclick = async () => {
@@ -221,7 +225,7 @@ const clock = (seconds: number) => new Date(seconds * 1000).toLocaleTimeString([
 const recovery = () => `<details><summary>I paid, but nothing happened</summary>
   <p>Tell the pool that you paid. If the solver doesn't answer in time, its bond funds your note, and the pool learns no address of yours.
     Any wallet with a little BNB can send this. Don't use one that people know is yours.</p>
-  <code>RPC_URL=${config.rpcUrl} POOL=${config.pool} SOLVER=${config.solver} PRIVATE_KEY=0x… npm run recover -- "your note"</code>
+  <code>RPC_URL=${rpcUrl} POOL=${config.pool} SOLVER=${config.solver} PRIVATE_KEY=0x… npm run recover -- "your note"</code>
 </details>`;
 
 function showPaymentDetails(note: Note, order: Order, route?: Route) {
@@ -231,7 +235,7 @@ function showPaymentDetails(note: Note, order: Order, route?: Route) {
   const waiting = `Waiting for ${config.confirmations} Zcash confirmation${config.confirmations === 1 ? "" : "s"}…`;
   show(1, `
     <h2>Pay before ${clock(order.payBy)}</h2>
-    <p class="lead">The solver has locked ${note.tier * 1.1} USDT for you on BNB Chain. Send this shielded, in one payment,
+    <p class="lead">The solver has locked ${(note.tier * 11) / 10} USDT for you on BNB Chain. Send this shielded, in one payment,
       with the memo exactly as shown. Only the solver can read the memo.</p>
     <dl class="pay">
       <div><dt>Amount</dt><dd class="amount">${zec} ZEC</dd><button id="copy-amount">Copy</button></div>
@@ -382,6 +386,20 @@ const priceNote = config.fixedPrice ? " The ZEC price is fixed for the demo." : 
 document.querySelector("#disclosure")!.textContent = disclosure + priceNote;
 
 async function resume(note: Note) {
+  try {
+    await open(note);
+  } catch {
+    showUnreachable(note);
+  }
+}
+
+function showUnreachable(note: Note) {
+  show(1, `<h2>Can't check your note right now</h2>
+    <p class="lead">BNB Chain doesn't answer. Your note is safe. This page tries again by itself.</p>`);
+  onPoolUpdate = () => void resume(note);
+}
+
+async function open(note: Note) {
   selectedTier = note.tier;
   if (isFunded(note)) return showWithdraw(note);
   const order = await readOrder(note);
@@ -392,6 +410,10 @@ async function resume(note: Note) {
 const saved = loadSaved();
 if (saved) selectedTier = decodeNote(saved.note).tier;
 await refreshCrowd();
-if (saved) await resume(decodeNote(saved.note));
+if (saved && !online) showUnreachable(decodeNote(saved.note));
+else if (saved) await resume(decodeNote(saved.note));
 else showChoose();
-setInterval(refreshCrowd, POLL_MS);
+for (;;) { // one at a time: a mixnet can take longer than the pause
+  await new Promise((r) => setTimeout(r, POLL_MS));
+  await refreshCrowd();
+}

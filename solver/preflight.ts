@@ -7,9 +7,10 @@ import { connect } from "node:net";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { computeAddress, Contract, formatEther, Interface, JsonRpcProvider, parseEther, type Provider } from "ethers";
+import { send } from "../client/submit.ts";
 import { GAS_STIPEND, poolAt } from "../shared/pool.ts";
 import { TIERS } from "../shared/note.ts";
-import { solverConfig } from "./config.ts";
+import { mixnetRequired, solverConfig } from "./config.ts";
 import { agreePrice } from "./price.ts";
 
 const ROOT = join(import.meta.dirname, "..");
@@ -21,6 +22,7 @@ export const DEPLOY_GAS = 13_000_000n;
 const ORDER_GAS = 1_200_000n; // reserveOrder and depositFromSolver together
 const WITHDRAW_GAS = 1_600_000n;
 const RESERVE = 10n; // transactions each account should be able to pay for
+const TEST_GAS = parseEther("0.03"); // what deploying to a testnet leaves the solver and relayer with
 const LARGEST_TIER = TIERS[TIERS.length - 1];
 
 type Env = Record<string, string | undefined>;
@@ -106,6 +108,12 @@ async function checkGas(provider: Provider, address: string, gas: bigint, extra 
   return detail;
 }
 
+/** What each account is missing up to TEST_GAS. */
+export async function topUps(provider: Provider, accounts: string[]) {
+  const balances = await Promise.all(accounts.map((account) => provider.getBalance(account)));
+  return accounts.map((to, i) => ({ to, value: TEST_GAS - balances[i] })).filter(({ value }) => value > 0n);
+}
+
 function reachable(url: string): Promise<boolean> {
   const { hostname, port } = new URL(url);
   return new Promise((resolve) => {
@@ -138,13 +146,22 @@ export async function preflight(env: Env, services: Services = liveServices): Pr
     return `$${Number(await services.price()) / 1e6} per ZEC, exchanges agree`;
   });
   const socksUrl = env.SOCKS_URL ?? "socks5h://127.0.0.1:1080";
-  if (await reachable(socksUrl)) {
-    const local = /^(localhost|127\.)/.test(new URL(env.RELAYER_URL!).hostname);
-    if (local) add("warn", "Private route", `${socksUrl} is up, but Nym and Tor cannot reach a relayer at ${env.RELAYER_URL}`);
-    else add("pass", "Private route", `${socksUrl} is up`);
-  } else {
+  const localRelayer = /^(localhost|127\.)/.test(new URL(env.RELAYER_URL!).hostname)
+    && `Nym and Tor cannot reach a relayer at ${env.RELAYER_URL}`;
+  if (mixnetRequired(process.argv, env)) {
+    await run("Private route", async () => {
+      const started = performance.now();
+      const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_chainId", params: [] });
+      await send(env.RPC_URL!, { socksUrl, timeoutMs: 30_000, body }).catch((error: Error) => {
+        throw new Error(`strict mode, but ${socksUrl} does not work (${error.message})`);
+      });
+      if (localRelayer) throw new Error(`strict mode, but ${localRelayer}`);
+      return `strict mode. BNB Chain answered through it in ${((performance.now() - started) / 1000).toFixed(1)} s`;
+    });
+  } else if (!(await reachable(socksUrl))) {
     add("warn", "Private route", `nothing is listening at ${socksUrl}. Withdrawals would go directly and show the relayer the user's IP`);
-  }
+  } else if (localRelayer) add("warn", "Private route", `${socksUrl} is up, but ${localRelayer}`);
+  else add("pass", "Private route", `${socksUrl} is up`);
 
   // BNB Chain
   const rpc = await openRpc(env.RPC_URL!);
@@ -227,7 +244,10 @@ export async function deployDryRun(env: Env): Promise<Check[]> {
     const to = "0x00000000000000000000000000000000000fe001";
     return checkVerifier((data) => provider.send("eth_call", [{ to, data }, "latest", { [to]: { code: deployedBytecode.object } }]));
   });
-  if (env.PRIVATE_KEY) await run("Deployer gas", () => checkGas(provider, computeAddress(env.PRIVATE_KEY!), DEPLOY_GAS));
+  const passedOn = !env.USDT && env.SOLVER_PRIVATE_KEY && env.RELAYER_PRIVATE_KEY
+    ? (await topUps(provider, [env.SOLVER_PRIVATE_KEY, env.RELAYER_PRIVATE_KEY].map((key) => computeAddress(key)))).reduce((sum, { value }) => sum + value, 0n)
+    : 0n;
+  if (env.PRIVATE_KEY) await run("Deployer gas", () => checkGas(provider, computeAddress(env.PRIVATE_KEY!), DEPLOY_GAS, passedOn));
   provider.destroy();
   return checks;
 }
