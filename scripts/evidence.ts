@@ -4,11 +4,9 @@ import { readFileSync } from "node:fs";
 import { Interface, JsonRpcProvider, type Provider } from "ethers";
 import { paymentRef } from "../solver/orders.ts";
 
-const EVENTS = new Interface([
-  "event OrderReserved(bytes32 indexed orderId, address indexed solver, uint256 indexed commitment, uint256 tier, uint64 zatoshis)",
-  "event OrderFunded(bytes32 indexed orderId, bytes32 txRef)",
-  "event Withdrawal(uint256 indexed nullifierHash, uint256 tier, address indexed recipient, address relayer, uint256 fee, uint256 gasStipend)",
-]);
+// The compiled contract's own events, so they cannot drift from it.
+const ARTIFACT = new URL("../contracts/out/ZecShieldedPool.sol/ZecShieldedPool.json", import.meta.url);
+const EVENTS = new Interface(JSON.parse(readFileSync(ARTIFACT, "utf8")).abi);
 const STEPS = ["Reservation", "Zcash payment", "Deposit", "Withdrawal"] as const;
 
 export interface Row {
@@ -42,7 +40,7 @@ export async function evidence(provider: Provider, pool: string, solverKey: stri
         }
         rows.set("Deposit", { step: "Deposit", hash, checked: "Same order as the reservation" });
       } else if (event?.name === "Withdrawal") {
-        rows.set("Withdrawal", { step: "Withdrawal", hash, checked: `${event.args.tier} USDT note, proof accepted. The chain does not say which deposit it was` });
+        rows.set("Withdrawal", { step: "Withdrawal", hash, checked: `${event.args.tier} USDT note, proof accepted. It names no deposit` });
       }
     }
   }

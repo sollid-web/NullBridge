@@ -47,8 +47,8 @@ Any testnet wallet that supports NU8 and memos works. We used the Zcash project'
 git clone https://github.com/zcash/zcash-devtool && cd zcash-devtool && git checkout fc2df9c
 cargo build --release && alias zw="$PWD/target/release/zcash-devtool wallet -w $HOME/taz-wallet"
 zw init --name user -i $HOME/taz-key.txt -n test
-zw list-addresses              # give the utest1… address to the faucet
-zw sync && zw balance          # the money can be spent after about 10 blocks (4 minutes)
+zw list-addresses              # give the utest1… address to the faucet; it pays within a few minutes
+zw sync && zw balance          # repeat until "Ironwood Spendable" is 1.0: 10 blocks, 4 to 8 minutes
 ```
 
 ## 3. Run it
@@ -60,10 +60,13 @@ npm run testnet:client                            # terminal 2, then open http:/
 ```
 
 1. Choose **100 USDT** and download the note. The app reserves, then shows an address, an amount and a memo.
-2. Pay from the wallet. `--value` is in zatoshis: 0.1316 ZEC is `13160000`.
+2. Pay from the wallet. `--value` is in zatoshis: 0.1335 ZEC is `13350000`.
    `zw send -i $HOME/taz-key.txt --address <address> --value <zatoshis> --memo <memo>`
 3. Wait for one block. The app moves on by itself when the pool has the deposit.
 4. Withdraw to a new, empty address.
+
+With one deposit in the pool, nobody has to guess whose withdrawal it is. Before you show the links as proof of privacy,
+repeat steps 1 to 3 a few times. 1 TAZ is enough for seven 100 USDT orders.
 
 ## 4. Strict mode through Nym
 

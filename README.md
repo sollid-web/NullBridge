@@ -49,7 +49,7 @@ If losing the money to a dishonest solver worries you more than being traced, ch
 
 ## What is proven, and what is not yet
 
-**Verified on a local chain, plus live reads**
+**Verified on a local chain, plus live reads: run these yourself**
 
 | Claim | How to check it |
 | --- | --- |
@@ -65,11 +65,19 @@ If losing the money to a dishonest solver worries you more than being traced, ch
 | The listener reads live Zcash testnet blocks, including Ironwood outputs | `cd orchard-listener && cargo test --release -- --ignored` |
 | The verifier contract is built from `circuits/src/main.nr`, byte for byte | `npm run verify:circuit` |
 
+**One real shielded payment, on 23 December 2026**
+
+We sent 0.1335 test ZEC from the Zcash project's own wallet (`zcash-devtool`) to the solver's address, with the memo from
+the app: [`4f87ba2d…`](https://testnet.zcashexplorer.app/transactions/4f87ba2d5bd55b0cd59b85b9c0c1258389f3ee697adf741c05f07a803619ce27).
+Anyone can see that transaction; the explorer shows no sender, recipient, amount or memo. The solver found it, checked
+amount and memo, funded the note, and the browser withdrew it with a real proof: 125 seconds from paying to USDT in the
+new wallet, in strict mode.
+**The BNB Chain side ran on a private copy of BNB testnet**, so it has no public links yet, and the proxy was a local one.
+
 **Pending funded testnet keys**
 
 | Not done yet | What it needs |
 | --- | --- |
-| A real ZEC payment, sent on Zcash testnet and picked up by the solver | Testnet ZEC |
 | Contracts deployed on the public BNB testnet | tBNB |
 | A payment from the real NoirWallet extension. We use its official adapter, tested against a stand-in extension | NoirWallet with testnet ZEC |
 | A withdrawal sent through the real Nym network or Tor. So far only through a local SOCKS5 proxy | A Nym or Tor client, and a relayer with a public address |
@@ -129,7 +137,7 @@ Public inputs, in order: `root, nullifier_hash, payout_hash, exit_tier, chain_id
 
 ## Run it on BNB testnet
 
-The full run, with faucets, amounts and a checklist: **[docs/TESTNET.md](docs/TESTNET.md)**. In short:
+The full run, with faucets, amounts and a checklist: **[docs/TESTNET.md](docs/TESTNET.md)**. Its commands were run in order on a private copy of BNB testnet. In short:
 
 ```sh
 npm run build
